@@ -53,6 +53,29 @@ services:
     networks:
       - backend
 
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      API_BASE_URL: http://api:8000
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8501:8501"
+    networks:
+      - backend
+
 networks:
   backend:
     driver: bridge
