@@ -18,7 +18,7 @@ From the project root, start the services:
 docker compose up --build -d
 ```
 
-The API is available at `http://localhost:8000`, and its interactive documentation is at `http://localhost:8000/docs`. Sign in with `admin@tasktime.com` and the password from `secrets/bootstrap_admin_password.txt` if the database did not already contain an administrator.
+The Streamlit web interface is available at `http://localhost:8501`, the API is available at `http://localhost:8000`, and its interactive documentation is at `http://localhost:8000/docs`. Sign in with `admin@tasktime.com` and the password from `secrets/bootstrap_admin_password.txt` if the database did not already contain an administrator.
 
 To check service status and view API logs:
 
