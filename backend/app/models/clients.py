@@ -1,0 +1,54 @@
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Integer, String, Text, func, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.database import Base
+
+
+class Client(Base):
+    __tablename__ = "clients"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('LEAD','ACTIVE','INACTIVE')",
+            name="ck_clients_status",
+        ),
+    )
+
+    client_id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
+    company_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    contact_person: Mapped[str] = mapped_column(String(100), nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="LEAD",
+        server_default=text("'LEAD'"),
+    )
+
+
+class ClientInteraction(Base):
+    __tablename__ = "client_interactions"
+    __table_args__ = (
+        CheckConstraint(
+            "interaction_type IN ('MEETING','EMAIL','PHONE','CHANGE_REQUEST')",
+            name="ck_client_interactions_type",
+        ),
+    )
+
+    interaction_id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
+    client_id: Mapped[int] = mapped_column(
+        ForeignKey("clients.client_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    employee_id: Mapped[int] = mapped_column(
+        ForeignKey("employees.employee_id"),
+        nullable=False,
+    )
+    interaction_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, nullable=False)
+    interaction_date: Mapped[datetime] = mapped_column(
+        DateTime(),
+        nullable=False,
+        server_default=func.now(),
+    )
