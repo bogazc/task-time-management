@@ -1,0 +1,7 @@
+db1
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+secrets/
