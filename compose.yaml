@@ -38,8 +38,13 @@ services:
       DATABASE_NAME: tasktime
       DATABASE_USER: tasktime_app
       DATABASE_PASSWORD_FILE: /run/secrets/app_db_password
+      BOOTSTRAP_ADMIN_EMAIL: admin@tasktime.com
+      BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/bootstrap_admin_password
+      JWT_SIGNING_KEY_FILE: /run/secrets/jwt_signing_key
     secrets:
       - app_db_password
+      - bootstrap_admin_password
+      - jwt_signing_key
     depends_on:
       db:
         condition: service_healthy
@@ -58,3 +63,7 @@ volumes:
 secrets:
   app_db_password:
     file: ./secrets/app_db_password.txt
+  bootstrap_admin_password:
+    file: ./secrets/bootstrap_admin_password.txt
+  jwt_signing_key:
+    file: ./secrets/jwt_signing_key.txt

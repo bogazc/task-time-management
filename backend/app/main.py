@@ -3,16 +3,22 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI
 
+from app.core.config import settings
 from app.db.database import engine, init_db
+from app.routers.auth import router as auth_router
+from app.services.bootstrap import ensure_bootstrap_admin
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
+        settings.jwt_signing_key
         await init_db()
+        await ensure_bootstrap_admin()
         yield
     finally:
         await engine.dispose()
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(auth_router)
