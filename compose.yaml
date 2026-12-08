@@ -20,6 +20,24 @@ services:
       retries: 10
       start_period: 10s
 
+  db-sbd:
+    image: postgres:17-alpine
+    profiles: ["sbd"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tasktime_sbd
+      POSTGRES_USER: tasktime_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/app_db_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - app_db_password
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_sbd_data:/var/lib/postgresql/data
+    networks:
+      - backend
+
   api:
     build:
       context: ./backend
@@ -82,6 +100,7 @@ networks:
 
 volumes:
   postgres_data:
+  postgres_sbd_data:
 
 secrets:
   app_db_password:

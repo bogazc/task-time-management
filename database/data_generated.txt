@@ -1,0 +1,12 @@
+=== PODSUMOWANIE WYGENEROWANYCH DANYCH ===
+  - employees                     :       80 wierszy
+  - technologies                  :       24 wierszy
+  - employee_skills               :      304 wierszy
+  - clients                       :       60 wierszy
+  - client_interactions           :      600 wierszy
+  - projects                      :       50 wierszy
+  - project_members               :      286 wierszy
+  - project_tech_recommendations  :      200 wierszy
+  - tasks                         :     3000 wierszy
+  - time_logs                     :    15000 wierszy
+LACZNIE WE WSZYSTKICH TABELACH    :    19604 wierszy
