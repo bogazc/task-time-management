@@ -5,8 +5,10 @@ from fastapi import FastAPI
 
 from app.core.config import settings
 from app.db.database import engine, init_db
+from app.db.seeds.technologies import ensure_technology_catalog
 from app.routers.auth import router as auth_router
 from app.routers.employees import router as employees_router
+from app.routers.technologies import router as technologies_router
 from app.services.bootstrap import ensure_bootstrap_admin
 
 
@@ -15,6 +17,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     try:
         settings.jwt_signing_key
         await init_db()
+        await ensure_technology_catalog()
         await ensure_bootstrap_admin()
         yield
     finally:
@@ -24,3 +27,4 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(employees_router)
+app.include_router(technologies_router)

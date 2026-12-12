@@ -1,9 +1,10 @@
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.models.employees import Employee
+from app.models.employees import Employee, EmployeeSkill, Technology
 
 
 async def list_employees(
@@ -12,6 +13,8 @@ async def list_employees(
     system_role: str | None,
     is_active: bool | None,
     search: str | None,
+    technology_ids: list[int] | None,
+    min_proficiency: int | None,
     limit: int,
     offset: int,
 ) -> list[Employee]:
@@ -30,8 +33,35 @@ async def list_employees(
             )
         )
 
+    selected_technology_ids = set(technology_ids or [])
+    if selected_technology_ids or min_proficiency is not None:
+        skill_conditions = []
+        if selected_technology_ids:
+            skill_conditions.append(
+                EmployeeSkill.technology_id.in_(selected_technology_ids)
+            )
+        if min_proficiency is not None:
+            skill_conditions.append(
+                EmployeeSkill.proficiency_level >= min_proficiency
+            )
+
+        matching_employees = (
+            select(EmployeeSkill.employee_id)
+            .where(*skill_conditions)
+            .group_by(EmployeeSkill.employee_id)
+        )
+        if selected_technology_ids:
+            matching_employees = matching_employees.having(
+                func.count(func.distinct(EmployeeSkill.technology_id))
+                == len(selected_technology_ids)
+            )
+        conditions.append(Employee.employee_id.in_(matching_employees))
+
     result = await session.scalars(
         select(Employee)
+        .options(
+            selectinload(Employee.skills).selectinload(EmployeeSkill.technology)
+        )
         .where(*conditions)
         .order_by(Employee.last_name, Employee.first_name, Employee.employee_id)
         .limit(limit)
@@ -100,6 +130,44 @@ def create_employee(
     )
     session.add(employee)
     return employee
+
+
+def assign_employee_skills(
+    employee: Employee,
+    skills: list[tuple[Technology, int]],
+) -> None:
+    employee.skills.extend(
+        EmployeeSkill(
+            technology=technology,
+            proficiency_level=proficiency_level,
+        )
+        for technology, proficiency_level in skills
+    )
+
+
+def replace_employee_skills(
+    employee: Employee,
+    skills: list[tuple[Technology, int]],
+) -> None:
+    desired_skills = {
+        technology.technology_id: (technology, proficiency_level)
+        for technology, proficiency_level in skills
+    }
+
+    for existing_skill in list(employee.skills):
+        desired = desired_skills.pop(existing_skill.technology_id, None)
+        if desired is None:
+            employee.skills.remove(existing_skill)
+        else:
+            existing_skill.proficiency_level = desired[1]
+
+    employee.skills.extend(
+        EmployeeSkill(
+            technology=technology,
+            proficiency_level=proficiency_level,
+        )
+        for technology, proficiency_level in desired_skills.values()
+    )
 
 
 def update_employee_fields(employee: Employee, changes: dict[str, object]) -> None:

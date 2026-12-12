@@ -11,7 +11,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
 
@@ -43,6 +43,10 @@ class Employee(Base):
         nullable=False,
         default=0,
     )
+    skills: Mapped[list["EmployeeSkill"]] = relationship(
+        back_populates="employee",
+        cascade="all, delete-orphan",
+    )
 
 
 class Technology(Base):
@@ -58,6 +62,9 @@ class Technology(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False)
     recommendation_guidelines: Mapped[str | None] = mapped_column(Text)
+    employee_skills: Mapped[list["EmployeeSkill"]] = relationship(
+        back_populates="technology",
+    )
 
 
 class EmployeeSkill(Base):
@@ -78,3 +85,5 @@ class EmployeeSkill(Base):
         primary_key=True,
     )
     proficiency_level: Mapped[int] = mapped_column(Integer, nullable=False)
+    employee: Mapped["Employee"] = relationship(back_populates="skills")
+    technology: Mapped["Technology"] = relationship(back_populates="employee_skills")

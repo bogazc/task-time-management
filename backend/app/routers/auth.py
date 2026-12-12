@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import employees as employee_crud
 from app.crud import refresh_tokens as refresh_token_crud
+from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.employees import Employee
 from app.schemas.auth import (
@@ -211,6 +212,20 @@ async def register_employee(
     _: Employee = Depends(require_admin),
     session: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
+    technology_ids = {skill.technology_id for skill in payload.skills}
+    technologies = await technology_crud.get_technologies_by_ids(
+        session,
+        technology_ids,
+    )
+    technologies_by_id = {
+        technology.technology_id: technology for technology in technologies
+    }
+    if len(technologies_by_id) != len(technology_ids):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="One or more technology IDs do not exist",
+        )
+
     employee = employee_crud.create_employee(
         session,
         first_name=payload.first_name,
@@ -219,6 +234,16 @@ async def register_employee(
         password_hash=hash_password(payload.password.get_secret_value()),
         system_role=payload.system_role,
         hourly_rate=payload.hourly_rate,
+    )
+    employee_crud.assign_employee_skills(
+        employee,
+        [
+            (
+                technologies_by_id[skill.technology_id],
+                skill.proficiency_level,
+            )
+            for skill in payload.skills
+        ],
     )
 
     try:

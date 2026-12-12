@@ -1,16 +1,20 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
+from app.crud import employees as employee_crud
+from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.auth_tokens import RefreshToken
-from app.models.employees import Employee
+from app.models.employees import Employee, EmployeeSkill
 from app.routers.auth import require_admin
 from app.schemas.auth import (
     EmployeeResponse,
+    EmployeeSkillsUpdateRequest,
     EmployeeStatusUpdateRequest,
     EmployeeUpdateRequest,
     SystemRole,
@@ -40,30 +44,20 @@ async def list_employees(
     system_role: SystemRole | None = None,
     is_active: bool | None = None,
     search: str | None = Query(default=None, min_length=1, max_length=100),
+    technology_ids: list[int] | None = Query(default=None, max_length=24),
+    min_proficiency: int | None = Query(default=None, ge=1, le=5),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[EmployeeResponse]:
-    conditions = []
-    if system_role is not None:
-        conditions.append(Employee.system_role == system_role)
-    if is_active is not None:
-        conditions.append(Employee.is_active.is_(is_active))
-    if search is not None and search.strip():
-        search_pattern = f"%{search.strip()}%"
-        conditions.append(
-            or_(
-                Employee.first_name.ilike(search_pattern),
-                Employee.last_name.ilike(search_pattern),
-                Employee.email.ilike(search_pattern),
-            )
-        )
-
-    employees = await session.scalars(
-        select(Employee)
-        .where(*conditions)
-        .order_by(Employee.last_name, Employee.first_name, Employee.employee_id)
-        .limit(limit)
-        .offset(offset)
+    employees = await employee_crud.list_employees(
+        session,
+        system_role=system_role,
+        is_active=is_active,
+        search=search,
+        technology_ids=technology_ids,
+        min_proficiency=min_proficiency,
+        limit=limit,
+        offset=offset,
     )
     return [EmployeeResponse.model_validate(employee) for employee in employees]
 
@@ -93,6 +87,7 @@ async def update_employee(
 
     employee = await session.scalar(
         select(Employee)
+        .options(selectinload(Employee.skills).selectinload(EmployeeSkill.technology))
         .where(Employee.employee_id == employee_id)
         .with_for_update()
     )
@@ -129,6 +124,64 @@ async def update_employee(
     return EmployeeResponse.model_validate(employee)
 
 
+@router.put(
+    "/employees/{employee_id}/skills",
+    response_model=EmployeeResponse,
+)
+async def replace_employee_skills(
+    employee_id: int,
+    payload: EmployeeSkillsUpdateRequest,
+    _: Employee = Depends(require_admin),
+    session: AsyncSession = Depends(get_db),
+) -> EmployeeResponse:
+    employee = await session.scalar(
+        select(Employee)
+        .options(selectinload(Employee.skills).selectinload(EmployeeSkill.technology))
+        .where(Employee.employee_id == employee_id)
+        .with_for_update()
+    )
+    if employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found",
+        )
+
+    technology_ids = {skill.technology_id for skill in payload.skills}
+    technologies = await technology_crud.get_technologies_by_ids(
+        session,
+        technology_ids,
+    )
+    technologies_by_id = {
+        technology.technology_id: technology for technology in technologies
+    }
+    if len(technologies_by_id) != len(technology_ids):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="One or more technology IDs do not exist",
+        )
+
+    employee_crud.replace_employee_skills(
+        employee,
+        [
+            (
+                technologies_by_id[skill.technology_id],
+                skill.proficiency_level,
+            )
+            for skill in payload.skills
+        ],
+    )
+    try:
+        await session.commit()
+    except IntegrityError as error:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The employee skills could not be updated",
+        ) from error
+
+    return EmployeeResponse.model_validate(employee)
+
+
 @router.patch(
     "/employees/{employee_id}/status",
     response_model=EmployeeResponse,
@@ -142,6 +195,7 @@ async def update_employee_status(
     active_admin_ids = await _lock_active_admins(session)
     employee = await session.scalar(
         select(Employee)
+        .options(selectinload(Employee.skills).selectinload(EmployeeSkill.technology))
         .where(Employee.employee_id == employee_id)
         .with_for_update()
     )

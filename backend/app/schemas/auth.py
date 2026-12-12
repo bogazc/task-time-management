@@ -23,11 +23,17 @@ class LoginRequest(EmailPasswordRequest):
     pass
 
 
+class EmployeeSkillAssignmentRequest(BaseModel):
+    technology_id: int = Field(gt=0)
+    proficiency_level: int = Field(ge=1, le=5)
+
+
 class RegisterEmployeeRequest(EmailPasswordRequest):
     first_name: str = Field(min_length=1, max_length=50)
     last_name: str = Field(min_length=1, max_length=50)
     system_role: SystemRole
     hourly_rate: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
+    skills: list[EmployeeSkillAssignmentRequest] = Field(default_factory=list, max_length=24)
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -43,6 +49,32 @@ class RegisterEmployeeRequest(EmailPasswordRequest):
         password = value.get_secret_value()
         if not 12 <= len(password) <= 128:
             raise ValueError("Password must contain between 12 and 128 characters")
+        return value
+
+    @field_validator("skills")
+    @classmethod
+    def validate_unique_skills(
+        cls,
+        value: list[EmployeeSkillAssignmentRequest],
+    ) -> list[EmployeeSkillAssignmentRequest]:
+        technology_ids = [skill.technology_id for skill in value]
+        if len(technology_ids) != len(set(technology_ids)):
+            raise ValueError("Each technology can only be assigned once")
+        return value
+
+
+class EmployeeSkillsUpdateRequest(BaseModel):
+    skills: list[EmployeeSkillAssignmentRequest] = Field(max_length=24)
+
+    @field_validator("skills")
+    @classmethod
+    def validate_unique_skills(
+        cls,
+        value: list[EmployeeSkillAssignmentRequest],
+    ) -> list[EmployeeSkillAssignmentRequest]:
+        technology_ids = [skill.technology_id for skill in value]
+        if len(technology_ids) != len(set(technology_ids)):
+            raise ValueError("Each technology can only be assigned once")
         return value
 
 
@@ -91,6 +123,33 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+TechnologyCategory = Literal[
+    "BACKEND",
+    "FRONTEND",
+    "DATABASE",
+    "DEVOPS",
+    "TESTING",
+    "COMMUNICATION",
+]
+
+
+class TechnologyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    technology_id: int
+    name: str
+    category: TechnologyCategory
+    recommendation_guidelines: str | None
+
+
+class EmployeeSkillResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    technology_id: int
+    proficiency_level: int
+    technology: TechnologyResponse
+
+
 class EmployeeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,3 +160,4 @@ class EmployeeResponse(BaseModel):
     system_role: SystemRole
     hourly_rate: Decimal
     is_active: bool
+    skills: list[EmployeeSkillResponse] = Field(default_factory=list)
