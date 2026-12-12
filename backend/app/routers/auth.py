@@ -3,12 +3,12 @@ from datetime import datetime, timezone
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud import employees as employee_crud
+from app.crud import refresh_tokens as refresh_token_crud
 from app.db.database import get_db
-from app.models.auth_tokens import RefreshToken
 from app.models.employees import Employee
 from app.schemas.auth import (
     EmployeeResponse,
@@ -47,21 +47,6 @@ def _token_response(tokens: IssuedTokens) -> TokenResponse:
     )
 
 
-def _store_refresh_token(
-    session: AsyncSession,
-    employee_id: int,
-    tokens: IssuedTokens,
-) -> None:
-    session.add(
-        RefreshToken(
-            token_hash=tokens.refresh_token_hash,
-            family_id=tokens.family_id,
-            employee_id=employee_id,
-            expires_at=tokens.refresh_expires_at,
-        )
-    )
-
-
 async def get_current_employee(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_db),
@@ -81,8 +66,12 @@ async def get_current_employee(
     except (KeyError, TypeError, ValueError) as error:
         raise _unauthorized() from error
 
-    employee = await session.get(Employee, employee_id)
-    if employee is None:
+    employee = await employee_crud.get_employee_by_id(session, employee_id)
+    if (
+        employee is None
+        or not employee.is_active
+        or claims.get("auth_version", 0) != employee.auth_version
+    ):
         raise _unauthorized()
     return employee
 
@@ -103,8 +92,9 @@ async def login(
     payload: LoginRequest,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    employee = await session.scalar(
-        select(Employee).where(Employee.email == str(payload.email))
+    employee = await employee_crud.get_employee_by_email(
+        session,
+        str(payload.email),
     )
     if employee is None:
         raise _unauthorized()
@@ -115,11 +105,22 @@ async def login(
     )
     if not password_valid:
         raise _unauthorized()
+    if not employee.is_active:
+        raise _unauthorized()
     if replacement_hash is not None:
-        employee.password_hash = replacement_hash
+        employee_crud.update_employee_password_hash(employee, replacement_hash)
 
-    tokens = issue_tokens(employee.employee_id)
-    _store_refresh_token(session, employee.employee_id, tokens)
+    tokens = issue_tokens(
+        employee.employee_id,
+        auth_version=employee.auth_version,
+    )
+    refresh_token_crud.add_refresh_token(
+        session,
+        token_hash=tokens.refresh_token_hash,
+        family_id=tokens.family_id,
+        employee_id=employee.employee_id,
+        expires_at=tokens.refresh_expires_at,
+    )
     await session.commit()
     return _token_response(tokens)
 
@@ -143,10 +144,9 @@ async def refresh(
     except (KeyError, TypeError, ValueError) as error:
         raise _unauthorized() from error
 
-    token_record = await session.scalar(
-        select(RefreshToken)
-        .where(RefreshToken.token_hash == hash_refresh_token(raw_token))
-        .with_for_update()
+    token_record = await refresh_token_crud.get_refresh_token_for_update(
+        session,
+        hash_refresh_token(raw_token),
     )
     if (
         token_record is None
@@ -157,31 +157,46 @@ async def refresh(
 
     now = datetime.now(timezone.utc)
     if token_record.revoked_at is not None:
-        await session.execute(
-            update(RefreshToken)
-            .where(
-                RefreshToken.family_id == token_record.family_id,
-                RefreshToken.revoked_at.is_(None),
-            )
-            .values(revoked_at=now)
+        await refresh_token_crud.revoke_refresh_token_family(
+            session,
+            token_record.family_id,
+            now,
         )
         await session.commit()
         raise _unauthorized()
 
     if token_record.expires_at <= now:
-        token_record.revoked_at = now
+        refresh_token_crud.mark_refresh_token_revoked(token_record, now)
         await session.commit()
         raise _unauthorized()
 
-    employee = await session.get(Employee, employee_id)
-    if employee is None:
-        token_record.revoked_at = now
+    employee = await employee_crud.get_employee_by_id(session, employee_id)
+    if (
+        employee is None
+        or not employee.is_active
+        or claims.get("auth_version", 0) != employee.auth_version
+    ):
+        await refresh_token_crud.revoke_employee_refresh_tokens(
+            session,
+            employee_id,
+            now,
+        )
         await session.commit()
         raise _unauthorized()
 
-    token_record.revoked_at = now
-    tokens = issue_tokens(employee_id, family_id=token_record.family_id)
-    _store_refresh_token(session, employee_id, tokens)
+    refresh_token_crud.mark_refresh_token_revoked(token_record, now)
+    tokens = issue_tokens(
+        employee_id,
+        family_id=token_record.family_id,
+        auth_version=employee.auth_version,
+    )
+    refresh_token_crud.add_refresh_token(
+        session,
+        token_hash=tokens.refresh_token_hash,
+        family_id=tokens.family_id,
+        employee_id=employee_id,
+        expires_at=tokens.refresh_expires_at,
+    )
     await session.commit()
     return _token_response(tokens)
 
@@ -196,7 +211,8 @@ async def register_employee(
     _: Employee = Depends(require_admin),
     session: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
-    employee = Employee(
+    employee = employee_crud.create_employee(
+        session,
         first_name=payload.first_name,
         last_name=payload.last_name,
         email=str(payload.email),
@@ -204,7 +220,6 @@ async def register_employee(
         system_role=payload.system_role,
         hourly_rate=payload.hourly_rate,
     )
-    session.add(employee)
 
     try:
         await session.commit()

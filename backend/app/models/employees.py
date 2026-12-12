@@ -1,6 +1,16 @@
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Identity, Integer, Numeric, String, Text
+from sqlalchemy import (
+    Boolean,
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -23,6 +33,16 @@ class Employee(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     system_role: Mapped[str] = mapped_column(String(30), nullable=False)
     hourly_rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+    )
+    auth_version: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=0,
+    )
 
 
 class Technology(Base):

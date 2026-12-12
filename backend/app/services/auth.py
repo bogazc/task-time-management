@@ -50,7 +50,11 @@ def decode_token(token: str) -> dict[str, Any]:
     )
 
 
-def issue_tokens(employee_id: int, family_id: str | None = None) -> IssuedTokens:
+def issue_tokens(
+    employee_id: int,
+    family_id: str | None = None,
+    auth_version: int = 0,
+) -> IssuedTokens:
     now = datetime.now(timezone.utc)
     access_expires_at = now + timedelta(minutes=settings.access_token_minutes)
     refresh_expires_at = now + timedelta(days=settings.refresh_token_days)
@@ -61,6 +65,7 @@ def issue_tokens(employee_id: int, family_id: str | None = None) -> IssuedTokens
             "sub": str(employee_id),
             "token_type": "access",
             "jti": token_urlsafe(32),
+            "auth_version": auth_version,
             "iat": now,
             "exp": access_expires_at,
             "iss": settings.jwt_issuer,
@@ -74,6 +79,7 @@ def issue_tokens(employee_id: int, family_id: str | None = None) -> IssuedTokens
             "token_type": "refresh",
             "jti": token_urlsafe(32),
             "family_id": refresh_family_id,
+            "auth_version": auth_version,
             "iat": now,
             "exp": refresh_expires_at,
             "iss": settings.jwt_issuer,

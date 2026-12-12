@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.core.config import settings
 from app.db.database import engine, init_db
 from app.routers.auth import router as auth_router
+from app.routers.employees import router as employees_router
 from app.services.bootstrap import ensure_bootstrap_admin
 
 
@@ -22,3 +23,4 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
+app.include_router(employees_router)

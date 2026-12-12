@@ -1,6 +1,5 @@
 from typing import AsyncGenerator
 
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -33,5 +32,4 @@ async def init_db() -> None:
     from app.models import Base as ModelsBase
 
     async with engine.begin() as connection:
-        await connection.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto"))
         await connection.run_sync(ModelsBase.metadata.create_all)
