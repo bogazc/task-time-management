@@ -1,5 +1,3 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
 CREATE TABLE employees (
     employee_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     first_name VARCHAR(50) NOT NULL,
@@ -8,6 +6,8 @@ CREATE TABLE employees (
     password_hash VARCHAR(255) NOT NULL,
     system_role VARCHAR(30) NOT NULL,
     hourly_rate NUMERIC(10, 2) NOT NULL,
+    is_active BOOLEAN NOT NULL,
+    auth_version BIGINT NOT NULL,
     CONSTRAINT ck_employees_system_role CHECK (system_role IN ('ADMIN', 'PM', 'DEVELOPER', 'ANALYST', 'TESTER')),
     CONSTRAINT ck_employees_hourly_rate CHECK (hourly_rate >= 0)
 );
@@ -39,12 +39,23 @@ CREATE TABLE clients (
 
 CREATE TABLE client_interactions (
     interaction_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    client_id INTEGER NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
-    employee_id INTEGER NOT NULL REFERENCES employees(employee_id),
+    created_by_employee_id INTEGER NOT NULL REFERENCES employees(employee_id),
     interaction_type VARCHAR(30) NOT NULL,
     notes TEXT NOT NULL,
     interaction_date TIMESTAMP NOT NULL DEFAULT now(),
     CONSTRAINT ck_client_interactions_type CHECK (interaction_type IN ('MEETING', 'EMAIL', 'PHONE', 'CHANGE_REQUEST'))
+);
+
+CREATE TABLE client_interaction_clients (
+    interaction_id INTEGER NOT NULL REFERENCES client_interactions(interaction_id) ON DELETE CASCADE,
+    client_id INTEGER NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+    PRIMARY KEY (interaction_id, client_id)
+);
+
+CREATE TABLE client_interaction_participants (
+    interaction_id INTEGER NOT NULL REFERENCES client_interactions(interaction_id) ON DELETE CASCADE,
+    employee_id INTEGER NOT NULL REFERENCES employees(employee_id),
+    PRIMARY KEY (interaction_id, employee_id)
 );
 
 CREATE TABLE projects (

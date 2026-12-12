@@ -1,9 +1,52 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Identity, Integer, String, Text, func, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    String,
+    Table,
+    Text,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
+
+
+client_interaction_clients = Table(
+    "client_interaction_clients",
+    Base.metadata,
+    Column(
+        "interaction_id",
+        ForeignKey("client_interactions.interaction_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "client_id",
+        ForeignKey("clients.client_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+client_interaction_participants = Table(
+    "client_interaction_participants",
+    Base.metadata,
+    Column(
+        "interaction_id",
+        ForeignKey("client_interactions.interaction_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "employee_id",
+        ForeignKey("employees.employee_id"),
+        primary_key=True,
+    ),
+)
 
 
 class Client(Base):
@@ -25,6 +68,10 @@ class Client(Base):
         default="LEAD",
         server_default=text("'LEAD'"),
     )
+    interactions: Mapped[list["ClientInteraction"]] = relationship(
+        secondary=client_interaction_clients,
+        back_populates="clients",
+    )
 
 
 class ClientInteraction(Base):
@@ -37,11 +84,7 @@ class ClientInteraction(Base):
     )
 
     interaction_id: Mapped[int] = mapped_column(Integer, Identity(always=True), primary_key=True)
-    client_id: Mapped[int] = mapped_column(
-        ForeignKey("clients.client_id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    employee_id: Mapped[int] = mapped_column(
+    created_by_employee_id: Mapped[int] = mapped_column(
         ForeignKey("employees.employee_id"),
         nullable=False,
     )
@@ -51,4 +94,14 @@ class ClientInteraction(Base):
         DateTime(),
         nullable=False,
         server_default=func.now(),
+    )
+    created_by: Mapped["Employee"] = relationship(
+        foreign_keys=[created_by_employee_id],
+    )
+    clients: Mapped[list[Client]] = relationship(
+        secondary=client_interaction_clients,
+        back_populates="interactions",
+    )
+    participants: Mapped[list["Employee"]] = relationship(
+        secondary=client_interaction_participants,
     )

@@ -88,6 +88,17 @@ async def require_admin(
     return employee
 
 
+async def require_admin_or_pm(
+    employee: Employee = Depends(get_current_employee),
+) -> Employee:
+    if employee.system_role not in {"ADMIN", "PM"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator or project manager privileges are required",
+        )
+    return employee
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,

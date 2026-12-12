@@ -158,6 +158,8 @@ def main() -> None:
                     project_tech_recommendations,
                     project_members,
                     projects,
+                    client_interaction_participants,
+                    client_interaction_clients,
                     client_interactions,
                     clients,
                     employee_skills,
@@ -209,7 +211,16 @@ def main() -> None:
                 rate = round(rate, 2)
 
                 employees_rows.append(
-                    (first_name, last_name, email, demo_bcrypt_hash, str(role), rate)
+                    (
+                        first_name,
+                        last_name,
+                        email,
+                        demo_bcrypt_hash,
+                        str(role),
+                        rate,
+                        True,
+                        0,
+                    )
                 )
                 if role in ("PM", "ADMIN"):
                     pm_ids.append(idx)
@@ -219,7 +230,16 @@ def main() -> None:
             bulk_insert(
                 cur,
                 "employees",
-                ["first_name", "last_name", "email", "password_hash", "system_role", "hourly_rate"],
+                [
+                    "first_name",
+                    "last_name",
+                    "email",
+                    "password_hash",
+                    "system_role",
+                    "hourly_rate",
+                    "is_active",
+                    "auth_version",
+                ],
                 employees_rows,
             )
 
@@ -285,20 +305,61 @@ def main() -> None:
             )
             now_dt = datetime(2026, 12, 1, 14, 0, 0)
             interactions_rows = []
-            for itype in interaction_types:
-                c_id = int(rng.integers(1, NUM_CLIENTS + 1))
-                e_id = int(rng.choice(pm_ids))
+            interaction_client_rows = []
+            interaction_participant_rows = []
+            for interaction_id, itype in enumerate(interaction_types, start=1):
+                client_count = int(rng.integers(1, 4))
+                client_ids = rng.choice(
+                    range(1, NUM_CLIENTS + 1),
+                    size=client_count,
+                    replace=False,
+                )
+                employee_id = int(rng.choice(pm_ids))
+                participant_count = int(rng.integers(1, 5))
+                participant_ids = set(
+                    int(selected_id)
+                    for selected_id in rng.choice(
+                        range(1, NUM_EMPLOYEES + 1),
+                        size=participant_count,
+                        replace=False,
+                    )
+                )
+                participant_ids.add(employee_id)
                 days_back = int(rng.integers(1, 540))
                 minutes_offset = int(rng.integers(0, 600))
                 idate = now_dt - timedelta(days=days_back, minutes=minutes_offset)
                 note = f"[{itype}] {fake.sentence(nb_words=12)}"
-                interactions_rows.append((c_id, e_id, str(itype), note, idate))
+                interactions_rows.append((employee_id, str(itype), note, idate))
+                interaction_client_rows.extend(
+                    (interaction_id, int(client_id)) for client_id in client_ids
+                )
+                interaction_participant_rows.extend(
+                    (interaction_id, participant_id)
+                    for participant_id in sorted(participant_ids)
+                )
 
             bulk_insert(
                 cur,
                 "client_interactions",
-                ["client_id", "employee_id", "interaction_type", "notes", "interaction_date"],
+                [
+                    "created_by_employee_id",
+                    "interaction_type",
+                    "notes",
+                    "interaction_date",
+                ],
                 interactions_rows,
+            )
+            bulk_insert(
+                cur,
+                "client_interaction_clients",
+                ["interaction_id", "client_id"],
+                interaction_client_rows,
+            )
+            bulk_insert(
+                cur,
+                "client_interaction_participants",
+                ["interaction_id", "employee_id"],
+                interaction_participant_rows,
             )
 
             print(f"[5/8] Generowanie {NUM_PROJECTS} projektow i zespolow projektowych...")
@@ -500,7 +561,8 @@ def main() -> None:
             print("\n=== PODSUMOWANIE WYGENEROWANYCH DANYCH ===")
             tables = [
                 "employees", "technologies", "employee_skills", "clients",
-                "client_interactions", "projects", "project_members",
+                "client_interactions", "client_interaction_clients",
+                "client_interaction_participants", "projects", "project_members",
                 "project_tech_recommendations", "tasks", "time_logs"
             ]
             total_rows = 0
