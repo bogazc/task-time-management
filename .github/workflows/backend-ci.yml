@@ -61,4 +61,4 @@ jobs:
           BOOTSTRAP_ADMIN_EMAIL: admin@tasktime.com
           BOOTSTRAP_ADMIN_PASSWORD_FILE: /tmp/ci-secrets/bootstrap_admin_password.txt
           JWT_SIGNING_KEY_FILE: /tmp/ci-secrets/jwt_signing_key.txt
-        run: pytest -v
+        run: python -m pytest -v
