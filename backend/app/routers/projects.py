@@ -24,6 +24,8 @@ from app.schemas.projects import (
     ProjectTechnologyUpdateRequest,
     ProjectUpdateRequest,
 )
+from app.services import projects as project_service
+from app.services.projects import ProjectMemberHasUnfinishedTasksError
 
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -432,6 +434,17 @@ async def remove_project_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project member not found",
         )
+    try:
+        await project_service.ensure_project_member_can_be_removed(
+            session,
+            project_id,
+            employee_id,
+        )
+    except ProjectMemberHasUnfinishedTasksError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
     await session.delete(member)
     await session.commit()
 
