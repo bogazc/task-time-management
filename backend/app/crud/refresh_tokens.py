@@ -35,6 +35,23 @@ async def get_refresh_token_for_update(
     )
 
 
+async def has_active_refresh_token_family(
+    session: AsyncSession,
+    family_id: str,
+    now: datetime,
+) -> bool:
+    active_token_hash = await session.scalar(
+        select(RefreshToken.token_hash)
+        .where(
+            RefreshToken.family_id == family_id,
+            RefreshToken.revoked_at.is_(None),
+            RefreshToken.expires_at > now,
+        )
+        .limit(1)
+    )
+    return active_token_hash is not None
+
+
 async def revoke_refresh_token_family(
     session: AsyncSession,
     family_id: str,

@@ -65,6 +65,7 @@ def issue_tokens(
             "sub": str(employee_id),
             "token_type": "access",
             "jti": token_urlsafe(32),
+            "family_id": refresh_family_id,
             "auth_version": auth_version,
             "iat": now,
             "exp": access_expires_at,
