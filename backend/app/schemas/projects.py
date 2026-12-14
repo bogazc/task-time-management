@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.schemas.base import RequestModel
@@ -30,6 +30,7 @@ class ProjectCreateRequest(RequestModel):
         max_digits=8,
         decimal_places=2,
     )
+    start_date: date = Field(default_factory=date.today)
     deadline: date
     status: ProjectStatus = "PLANNING"
 
@@ -56,6 +57,12 @@ class ProjectCreateRequest(RequestModel):
             raise ValueError("Deadline cannot be in the past")
         return value
 
+    @model_validator(mode="after")
+    def validate_project_dates(self) -> "ProjectCreateRequest":
+        if self.start_date > self.deadline:
+            raise ValueError("Project start date must not be after its deadline")
+        return self
+
 
 class ProjectUpdateRequest(RequestModel):
     client_id: int | None = Field(
@@ -77,6 +84,7 @@ class ProjectUpdateRequest(RequestModel):
         max_digits=8,
         decimal_places=2,
     )
+    start_date: date | None = None
     deadline: date | None = None
     status: ProjectStatus | None = None
 
@@ -116,6 +124,7 @@ class ProjectResponse(BaseModel):
     description: str | None
     complexity_level: ProjectComplexity
     estimated_hours: Decimal | None
+    start_date: date
     deadline: date
     status: ProjectStatus
 

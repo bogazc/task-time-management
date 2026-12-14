@@ -196,6 +196,14 @@ async def update_project(
                 detail="Project manager must be an active administrator or project manager",
             )
 
+    effective_start_date = payload.start_date or project.start_date
+    effective_deadline = payload.deadline or project.deadline
+    if effective_start_date > effective_deadline:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Project start date must not be after its deadline",
+        )
+
     target_status = payload.status or project.status
     if (
         project.status not in project_crud.ALLOCATION_COUNTED_PROJECT_STATUSES

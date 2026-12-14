@@ -159,6 +159,7 @@ def create_project(
     description: str | None,
     complexity_level: str,
     estimated_hours: Decimal | None,
+    start_date: date,
     deadline: date,
     status: str,
 ) -> Project:
@@ -169,6 +170,7 @@ def create_project(
         description=description,
         complexity_level=complexity_level,
         estimated_hours=estimated_hours,
+        start_date=start_date,
         deadline=deadline,
         status=status,
     )
