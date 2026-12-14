@@ -1,53 +1,98 @@
+from __future__ import annotations
+
 import streamlit as st
-from api_client import api_request, get_current_employee_id
 
-st.set_page_config(page_title="TaskTime", layout="wide")
+from components.ui import SYSTEM_ROLE_LABELS, show_api_error
+from services import api_client
+from services.api_client import ApiError
+from services.session import (
+    ROLE_ADMIN,
+    ROLE_EXECUTOR,
+    ROLE_PM,
+    CurrentUser,
+    current_user,
+    load_current_user,
+)
 
-
-@st.dialog("Potwierdzenie wylogowania")
-def confirm_logout() -> None:
-    st.write("Czy na pewno chcesz się wylogować?")
-    col_yes, col_no = st.columns(2)
-    if col_yes.button("Tak, wyloguj", type="primary", use_container_width=True):
-        st.session_state.clear()
-        st.rerun()
-    if col_no.button("Anuluj", use_container_width=True):
-        st.rerun()
+st.set_page_config(
+    page_title="TaskTime",
+    page_icon=":material/schedule:",
+    layout="wide",
+    initial_sidebar_state="expanded" if current_user() else "collapsed",
+)
 
 
 def login_page() -> None:
-    st.title("TaskTime – Logowanie")
-    with st.form("login_form"):
-        email = st.text_input("Email", value="admin@tasktime.com")
-        password = st.text_input("Hasło", type="password")
-        submitted = st.form_submit_button("Zaloguj")
+    _, center, _ = st.columns([1, 1.2, 1])
+    with center:
+        st.title("TaskTime")
+        st.caption("Zarządzanie zadaniami i czasem pracy producenta oprogramowania")
 
-    if submitted:
-        resp = api_request("POST", "/auth/login", json={"email": email, "password": password})
-        if resp is not None and resp.status_code == 200:
-            tokens = resp.json()
-            st.session_state["access_token"] = tokens["access_token"]
-            st.session_state["refresh_token"] = tokens["refresh_token"]
+        flash = st.session_state.pop(api_client.FLASH_KEY, None)
+        if flash:
+            st.warning(flash)
+
+        with st.form("login_form", border=True):
+            email = st.text_input("E-mail", placeholder="jan.kowalski@firma.pl")
+            password = st.text_input("Hasło", type="password")
+            submitted = st.form_submit_button("Zaloguj się", type="primary", width="stretch")
+
+        if submitted:
+            if not email.strip() or not password:
+                st.error("Podaj e-mail i hasło.")
+                return
+            try:
+                api_client.login(email.strip(), password)
+                load_current_user()
+            except ApiError as error:
+                api_client.clear_session()
+                show_api_error(error)
+                return
             st.rerun()
-        elif resp is not None:
-            st.error("Nieprawidłowy email lub hasło.")
 
 
-if not get_current_employee_id():
-    pg = st.navigation([st.Page(login_page, title="Logowanie")], position="hidden")
-    pg.run()
-else:
-    pg = st.navigation([
-        st.Page("views/1_Employees_and_Tech.py", title="Employees and Tech"),
-        st.Page("views/2_Clients_CRM.py", title="Clients CRM"),
-        st.Page("views/3_Projects.py", title="Projects"),
-        st.Page("views/4_Tasks_and_Time.py", title="Tasks and Time"),
-        st.Page("views/5_Raports.py", title="Raports"),
-    ])
+@st.dialog("Wylogowanie")
+def confirm_logout() -> None:
+    st.write("Czy na pewno chcesz się wylogować?")
+    yes, no = st.columns(2)
+    if yes.button("Tak, wyloguj", type="primary", width="stretch"):
+        api_client.clear_session()
+        st.rerun()
+    if no.button("Anuluj", width="stretch"):
+        st.rerun()
 
-    _, top_right = st.columns([8, 1])
-    with top_right:
-        if st.button("Wyloguj", use_container_width=True):
+
+def render_sidebar(user: CurrentUser) -> None:
+    with st.sidebar:
+        st.markdown(f"**{user.display_name}**")
+        st.caption(SYSTEM_ROLE_LABELS.get(user.role, user.role))
+        if st.button("Wyloguj", icon=":material/logout:", width="stretch"):
             confirm_logout()
 
-    pg.run()
+
+ALL_ROLES = (ROLE_ADMIN, ROLE_PM, ROLE_EXECUTOR)
+MANAGERS = (ROLE_ADMIN, ROLE_PM)
+
+# Sekcja menu, plik strony, tytuł, ikona i role, które mają dostęp do danych strony w API.
+PAGES = [
+    ("Start", "pages/01_Dashboard.py", "Dashboard", ":material/dashboard:", ALL_ROLES),
+]
+
+
+def build_navigation(user: CurrentUser) -> dict[str, list[st.Page]]:
+    """Menu zależne od roli: pokazujemy tylko widoki, do których rola ma dostęp w API."""
+    sections: dict[str, list[st.Page]] = {}
+    for section, path, title, icon, roles in PAGES:
+        if user.role in roles:
+            sections.setdefault(section, []).append(
+                st.Page(path, title=title, icon=icon, default=path.startswith("pages/01_"))
+            )
+    return sections
+
+
+user = current_user()
+if user is None:
+    st.navigation([st.Page(login_page, title="Logowanie")], position="hidden").run()
+else:
+    render_sidebar(user)
+    st.navigation(build_navigation(user)).run()
