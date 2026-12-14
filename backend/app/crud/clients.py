@@ -1,6 +1,7 @@
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.utils import escape_like
 from app.models.clients import Client
 
 
@@ -16,12 +17,12 @@ async def list_clients(
     if status_filter is not None:
         conditions.append(Client.status == status_filter)
     if search is not None and search.strip():
-        search_pattern = f"%{search.strip()}%"
+        search_pattern = f"%{escape_like(search.strip())}%"
         conditions.append(
             or_(
-                Client.company_name.ilike(search_pattern),
-                Client.contact_person.ilike(search_pattern),
-                Client.contact_email.ilike(search_pattern),
+                Client.company_name.ilike(search_pattern, escape="\\"),
+                Client.contact_person.ilike(search_pattern, escape="\\"),
+                Client.contact_email.ilike(search_pattern, escape="\\"),
             )
         )
 

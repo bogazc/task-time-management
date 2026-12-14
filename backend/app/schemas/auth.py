@@ -3,12 +3,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
+from app.core.constants import MAX_POSTGRES_INTEGER
+from app.schemas.base import RequestModel
+
 
 SystemRole = Literal["ADMIN", "PM", "DEVELOPER", "ANALYST", "TESTER"]
 
 
-class EmailPasswordRequest(BaseModel):
-    email: EmailStr
+class EmailPasswordRequest(RequestModel):
+    email: EmailStr = Field(max_length=100)
     password: SecretStr
 
     @field_validator("email", mode="before")
@@ -23,8 +26,8 @@ class LoginRequest(EmailPasswordRequest):
     pass
 
 
-class EmployeeSkillAssignmentRequest(BaseModel):
-    technology_id: int = Field(gt=0)
+class EmployeeSkillAssignmentRequest(RequestModel):
+    technology_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
     proficiency_level: int = Field(ge=1, le=5)
 
 
@@ -63,7 +66,7 @@ class RegisterEmployeeRequest(EmailPasswordRequest):
         return value
 
 
-class EmployeeSkillsUpdateRequest(BaseModel):
+class EmployeeSkillsUpdateRequest(RequestModel):
     skills: list[EmployeeSkillAssignmentRequest] = Field(max_length=24)
 
     @field_validator("skills")
@@ -78,7 +81,7 @@ class EmployeeSkillsUpdateRequest(BaseModel):
         return value
 
 
-class EmployeeUpdateRequest(BaseModel):
+class EmployeeUpdateRequest(RequestModel):
     first_name: str | None = Field(default=None, min_length=1, max_length=50)
     last_name: str | None = Field(default=None, min_length=1, max_length=50)
     email: EmailStr | None = Field(default=None, max_length=100)
@@ -108,11 +111,11 @@ class EmployeeUpdateRequest(BaseModel):
         return value
 
 
-class EmployeeStatusUpdateRequest(BaseModel):
+class EmployeeStatusUpdateRequest(RequestModel):
     is_active: bool
 
 
-class RefreshRequest(BaseModel):
+class RefreshRequest(RequestModel):
     refresh_token: SecretStr
 
 

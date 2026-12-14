@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.constants import MAX_POSTGRES_INTEGER
 from app.crud import clients as client_crud
 from app.crud import projects as project_crud
 from app.crud import technologies as technology_crud
@@ -63,11 +64,16 @@ async def create_project(
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectResponse:
-    client = await client_crud.get_client(session, payload.client_id)
+    client = await client_crud.get_client_for_update(session, payload.client_id)
     if client is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Client ID does not exist",
+        )
+    if client.status == "INACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Projects cannot be created for inactive clients",
         )
 
     manager = await project_crud.get_active_project_manager(
@@ -100,8 +106,8 @@ async def create_project(
 async def list_projects(
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
-    client_id: int | None = Query(default=None, ge=1),
-    manager_id: int | None = Query(default=None, ge=1),
+    client_id: int | None = Query(default=None, ge=1, le=MAX_POSTGRES_INTEGER),
+    manager_id: int | None = Query(default=None, ge=1, le=MAX_POSTGRES_INTEGER),
     status_filter: ProjectStatus | None = Query(default=None, alias="status"),
     search: str | None = Query(default=None, min_length=1, max_length=150),
     limit: int = Query(default=50, ge=1, le=100),
@@ -121,7 +127,7 @@ async def list_projects(
 
 @router.get("/{project_id}", response_model=ProjectResponse)
 async def get_project(
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectResponse:
@@ -137,7 +143,7 @@ async def get_project(
 @router.patch("/{project_id}", response_model=ProjectResponse)
 async def update_project(
     payload: ProjectUpdateRequest,
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectResponse:
@@ -165,11 +171,19 @@ async def update_project(
         )
 
     if payload.client_id is not None:
-        client = await client_crud.get_client(session, payload.client_id)
+        client = await client_crud.get_client_for_update(
+            session,
+            payload.client_id,
+        )
         if client is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Client ID does not exist",
+            )
+        if client.status == "INACTIVE":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Projects cannot be assigned to inactive clients",
             )
     if payload.manager_id is not None:
         manager = await project_crud.get_active_project_manager(
@@ -181,6 +195,34 @@ async def update_project(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Project manager must be an active administrator or project manager",
             )
+
+    target_status = payload.status or project.status
+    if (
+        project.status not in project_crud.ALLOCATION_COUNTED_PROJECT_STATUSES
+        and target_status in project_crud.ALLOCATION_COUNTED_PROJECT_STATUSES
+    ):
+        member_allocations = await project_crud.list_project_member_allocations(
+            session,
+            project_id,
+        )
+        await project_crud.lock_employees_for_update(
+            session,
+            {employee_id for employee_id, _ in member_allocations},
+        )
+        for employee_id, allocation in member_allocations:
+            existing_allocation = await project_crud.get_employee_allocation_total(
+                session,
+                employee_id,
+                excluding_project_id=project_id,
+            )
+            if existing_allocation + allocation > 100:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=(
+                        f"Activating this project would exceed the 100% "
+                        f"allocation limit for employee {employee_id}"
+                    ),
+                )
 
     project_crud.update_project(project, changes)
     try:
@@ -200,7 +242,7 @@ async def update_project(
     response_model=list[ProjectMemberResponse],
 )
 async def list_project_members(
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> list[ProjectMemberResponse]:
@@ -221,17 +263,21 @@ async def list_project_members(
 )
 async def add_project_member(
     payload: ProjectMemberCreateRequest,
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectMemberResponse:
-    if await project_crud.get_project(session, project_id) is None:
+    project = await project_crud.get_project_for_update(session, project_id)
+    if project is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
 
-    employee = await project_crud.get_active_employee(session, payload.employee_id)
+    employee = await project_crud.get_active_employee_for_update(
+        session,
+        payload.employee_id,
+    )
     if employee is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -246,6 +292,20 @@ async def add_project_member(
             status_code=status.HTTP_409_CONFLICT,
             detail="Employee is already assigned to this project",
         )
+
+    if project.status in project_crud.ALLOCATION_COUNTED_PROJECT_STATUSES:
+        existing_allocation = await project_crud.get_employee_allocation_total(
+            session,
+            payload.employee_id,
+        )
+        if existing_allocation + payload.allocation_percentage > 100:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Adding this project allocation would exceed the "
+                    "employee's 100% allocation limit"
+                ),
+            )
 
     member = project_crud.add_project_member(
         session,
@@ -272,8 +332,8 @@ async def add_project_member(
 )
 async def update_project_member(
     payload: ProjectMemberUpdateRequest,
-    project_id: int = Path(ge=1),
-    employee_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectMemberResponse:
@@ -289,6 +349,13 @@ async def update_project_member(
             detail="Project member fields cannot be null",
         )
 
+    project = await project_crud.get_project_for_update(session, project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
     member = await project_crud.get_project_member(
         session,
         project_id,
@@ -299,12 +366,31 @@ async def update_project_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project member not found",
         )
-    employee = await session.get(Employee, employee_id)
+    employee = await project_crud.get_employee_for_update(session, employee_id)
     if employee is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Employee not found",
         )
+
+    requested_allocation = payload.allocation_percentage
+    if (
+        requested_allocation is not None
+        and project.status in project_crud.ALLOCATION_COUNTED_PROJECT_STATUSES
+    ):
+        existing_allocation = await project_crud.get_employee_allocation_total(
+            session,
+            employee_id,
+            excluding_project_id=project_id,
+        )
+        if existing_allocation + requested_allocation > 100:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Updating this project allocation would exceed the "
+                    "employee's 100% allocation limit"
+                ),
+            )
 
     project_crud.update_project_member(member, changes)
     await session.commit()
@@ -316,11 +402,18 @@ async def update_project_member(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def remove_project_member(
-    project_id: int = Path(ge=1),
-    employee_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> None:
+    project = await project_crud.get_project_for_update(session, project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
     member = await project_crud.get_project_member(
         session,
         project_id,
@@ -340,7 +433,7 @@ async def remove_project_member(
     response_model=list[ProjectTechnologyResponse],
 )
 async def list_project_technologies(
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> list[ProjectTechnologyResponse]:
@@ -367,7 +460,7 @@ async def list_project_technologies(
 )
 async def add_project_technology(
     payload: ProjectTechnologyCreateRequest,
-    project_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectTechnologyResponse:
@@ -420,8 +513,8 @@ async def add_project_technology(
 )
 async def update_project_technology(
     payload: ProjectTechnologyUpdateRequest,
-    project_id: int = Path(ge=1),
-    technology_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    technology_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectTechnologyResponse:
@@ -461,8 +554,8 @@ async def update_project_technology(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def remove_project_technology(
-    project_id: int = Path(ge=1),
-    technology_id: int = Path(ge=1),
+    project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    technology_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> None:

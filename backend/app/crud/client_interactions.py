@@ -2,6 +2,7 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.crud.utils import escape_like
 from app.models.clients import Client, ClientInteraction
 from app.models.employees import Employee
 
@@ -52,11 +53,11 @@ async def list_active_employees(
 ) -> list[Employee]:
     query = select(Employee).where(Employee.is_active.is_(True))
     if search is not None and search.strip():
-        search_pattern = f"%{search.strip()}%"
+        search_pattern = f"%{escape_like(search.strip())}%"
         query = query.where(
             or_(
-                Employee.first_name.ilike(search_pattern),
-                Employee.last_name.ilike(search_pattern),
+                Employee.first_name.ilike(search_pattern, escape="\\"),
+                Employee.last_name.ilike(search_pattern, escape="\\"),
             )
         )
 

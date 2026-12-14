@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.constants import MAX_POSTGRES_INTEGER
 from app.crud import employees as employee_crud
 from app.crud import technologies as technology_crud
 from app.db.database import get_db
@@ -49,6 +50,15 @@ async def list_employees(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[EmployeeResponse]:
+    if technology_ids and any(
+        technology_id < 1 or technology_id > MAX_POSTGRES_INTEGER
+        for technology_id in technology_ids
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Technology IDs must be between 1 and {MAX_POSTGRES_INTEGER}",
+        )
+
     employees = await employee_crud.list_employees(
         session,
         system_role=system_role,
@@ -64,8 +74,8 @@ async def list_employees(
 
 @router.patch("/employees/{employee_id}", response_model=EmployeeResponse)
 async def update_employee(
-    employee_id: int,
     payload: EmployeeUpdateRequest,
+    employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin),
     session: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
@@ -129,8 +139,8 @@ async def update_employee(
     response_model=EmployeeResponse,
 )
 async def replace_employee_skills(
-    employee_id: int,
     payload: EmployeeSkillsUpdateRequest,
+    employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin),
     session: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:
@@ -187,8 +197,8 @@ async def replace_employee_skills(
     response_model=EmployeeResponse,
 )
 async def update_employee_status(
-    employee_id: int,
     payload: EmployeeStatusUpdateRequest,
+    employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     administrator: Employee = Depends(require_admin),
     session: AsyncSession = Depends(get_db),
 ) -> EmployeeResponse:

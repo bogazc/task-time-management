@@ -3,12 +3,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.constants import MAX_POSTGRES_INTEGER
+from app.schemas.base import RequestModel
 
 ClientStatus = Literal["LEAD", "ACTIVE", "INACTIVE"]
 InteractionType = Literal["MEETING", "EMAIL", "PHONE", "CHANGE_REQUEST"]
 
 
-class ClientCreateRequest(BaseModel):
+class ClientCreateRequest(RequestModel):
     company_name: str = Field(min_length=1, max_length=150)
     contact_person: str = Field(min_length=1, max_length=100)
     contact_email: EmailStr = Field(max_length=100)
@@ -30,7 +32,7 @@ class ClientCreateRequest(BaseModel):
         return value
 
 
-class ClientUpdateRequest(BaseModel):
+class ClientUpdateRequest(RequestModel):
     company_name: str | None = Field(default=None, min_length=1, max_length=150)
     contact_person: str | None = Field(default=None, min_length=1, max_length=100)
     contact_email: EmailStr | None = Field(default=None, max_length=100)
@@ -64,7 +66,7 @@ class ClientResponse(BaseModel):
     status: ClientStatus
 
 
-class ClientInteractionCreateRequest(BaseModel):
+class ClientInteractionCreateRequest(RequestModel):
     interaction_type: InteractionType
     notes: str = Field(min_length=1, max_length=10000)
     client_ids: list[int] = Field(min_length=1, max_length=100)
@@ -73,8 +75,13 @@ class ClientInteractionCreateRequest(BaseModel):
     @field_validator("client_ids", "participant_employee_ids")
     @classmethod
     def validate_unique_ids(cls, value: list[int]) -> list[int]:
-        if any(identifier <= 0 for identifier in value):
-            raise ValueError("IDs must be positive integers")
+        if any(
+            identifier <= 0 or identifier > MAX_POSTGRES_INTEGER
+            for identifier in value
+        ):
+            raise ValueError(
+                f"IDs must be between 1 and {MAX_POSTGRES_INTEGER}"
+            )
         if len(value) != len(set(value)):
             raise ValueError("IDs must not contain duplicates")
         return value

@@ -314,4 +314,13 @@ async def register_employee(
             detail="An employee with this email already exists or the data violates a database constraint",
         ) from error
 
-    return EmployeeResponse.model_validate(employee)
+    employee_with_skills = await employee_crud.get_employee_by_id_with_skills(
+        session,
+        employee.employee_id,
+    )
+    if employee_with_skills is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The created employee could not be loaded",
+        )
+    return EmployeeResponse.model_validate(employee_with_skills)
