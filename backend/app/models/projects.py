@@ -11,6 +11,10 @@ class Project(Base):
     __tablename__ = "projects"
     __table_args__ = (
         CheckConstraint(
+            "start_date <= deadline",
+            name="ck_projects_start_date_before_deadline",
+        ),
+        CheckConstraint(
             "complexity_level IN ('LOW','MEDIUM','HIGH','ENTERPRISE')",
             name="ck_projects_complexity_level",
         ),
@@ -31,6 +35,7 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(Text)
     complexity_level: Mapped[str] = mapped_column(String(20), nullable=False)
     estimated_hours: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
     deadline: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(
         String(30),

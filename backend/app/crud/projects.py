@@ -1,11 +1,17 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.utils import escape_like
 from app.models.employees import Employee, Technology
 from app.models.projects import Project, ProjectMember, ProjectTechRecommendation
+
+
+ALLOCATION_COUNTED_PROJECT_STATUSES = frozenset(
+    {"PLANNING", "IN_PROGRESS", "ON_HOLD"}
+)
 
 
 async def list_projects(
@@ -26,11 +32,11 @@ async def list_projects(
     if status_filter is not None:
         conditions.append(Project.status == status_filter)
     if search is not None and search.strip():
-        search_pattern = f"%{search.strip()}%"
+        search_pattern = f"%{escape_like(search.strip())}%"
         conditions.append(
             or_(
-                Project.name.ilike(search_pattern),
-                Project.description.ilike(search_pattern),
+                Project.name.ilike(search_pattern, escape="\\"),
+                Project.description.ilike(search_pattern, escape="\\"),
             )
         )
 
@@ -72,7 +78,7 @@ async def get_active_project_manager(
     )
 
 
-async def get_active_employee(
+async def get_active_employee_for_update(
     session: AsyncSession,
     employee_id: int,
 ) -> Employee | None:
@@ -80,8 +86,68 @@ async def get_active_employee(
         select(Employee).where(
             Employee.employee_id == employee_id,
             Employee.is_active.is_(True),
+        ).with_for_update()
+    )
+
+
+async def get_employee_for_update(
+    session: AsyncSession,
+    employee_id: int,
+) -> Employee | None:
+    return await session.scalar(
+        select(Employee)
+        .where(Employee.employee_id == employee_id)
+        .with_for_update()
+    )
+
+
+async def lock_employees_for_update(
+    session: AsyncSession,
+    employee_ids: set[int],
+) -> list[Employee]:
+    if not employee_ids:
+        return []
+
+    result = await session.scalars(
+        select(Employee)
+        .where(Employee.employee_id.in_(employee_ids))
+        .order_by(Employee.employee_id)
+        .with_for_update()
+    )
+    return list(result)
+
+
+async def list_project_member_allocations(
+    session: AsyncSession,
+    project_id: int,
+) -> list[tuple[int, int]]:
+    result = await session.execute(
+        select(ProjectMember.employee_id, ProjectMember.allocation_percentage)
+        .where(ProjectMember.project_id == project_id)
+        .order_by(ProjectMember.employee_id)
+    )
+    return [(employee_id, allocation) for employee_id, allocation in result]
+
+
+async def get_employee_allocation_total(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    excluding_project_id: int | None = None,
+) -> int:
+    statement = (
+        select(func.coalesce(func.sum(ProjectMember.allocation_percentage), 0))
+        .join(Project, Project.project_id == ProjectMember.project_id)
+        .where(
+            ProjectMember.employee_id == employee_id,
+            Project.status.in_(ALLOCATION_COUNTED_PROJECT_STATUSES),
         )
     )
+    if excluding_project_id is not None:
+        statement = statement.where(Project.project_id != excluding_project_id)
+
+    total = await session.scalar(statement)
+    return int(total or 0)
 
 
 def create_project(
@@ -93,6 +159,7 @@ def create_project(
     description: str | None,
     complexity_level: str,
     estimated_hours: Decimal | None,
+    start_date: date,
     deadline: date,
     status: str,
 ) -> Project:
@@ -103,6 +170,7 @@ def create_project(
         description=description,
         complexity_level=complexity_level,
         estimated_hours=estimated_hours,
+        start_date=start_date,
         deadline=deadline,
         status=status,
     )

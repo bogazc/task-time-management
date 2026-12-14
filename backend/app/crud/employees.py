@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.crud.utils import escape_like
 from app.models.employees import Employee, EmployeeSkill, Technology
 
 
@@ -24,12 +25,12 @@ async def list_employees(
     if is_active is not None:
         conditions.append(Employee.is_active.is_(is_active))
     if search is not None and search.strip():
-        search_pattern = f"%{search.strip()}%"
+        search_pattern = f"%{escape_like(search.strip())}%"
         conditions.append(
             or_(
-                Employee.first_name.ilike(search_pattern),
-                Employee.last_name.ilike(search_pattern),
-                Employee.email.ilike(search_pattern),
+                Employee.first_name.ilike(search_pattern, escape="\\"),
+                Employee.last_name.ilike(search_pattern, escape="\\"),
+                Employee.email.ilike(search_pattern, escape="\\"),
             )
         )
 
@@ -75,6 +76,19 @@ async def get_employee_by_id(
     employee_id: int,
 ) -> Employee | None:
     return await session.get(Employee, employee_id)
+
+
+async def get_employee_by_id_with_skills(
+    session: AsyncSession,
+    employee_id: int,
+) -> Employee | None:
+    return await session.scalar(
+        select(Employee)
+        .options(
+            selectinload(Employee.skills).selectinload(EmployeeSkill.technology)
+        )
+        .where(Employee.employee_id == employee_id)
+    )
 
 
 async def get_employee_by_id_for_update(

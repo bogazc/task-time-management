@@ -67,11 +67,21 @@ async def get_current_employee(
     except (KeyError, TypeError, ValueError) as error:
         raise _unauthorized() from error
 
+    family_id = claims.get("family_id")
+    if not isinstance(family_id, str) or not family_id:
+        raise _unauthorized()
+
     employee = await employee_crud.get_employee_by_id(session, employee_id)
     if (
         employee is None
         or not employee.is_active
         or claims.get("auth_version", 0) != employee.auth_version
+    ):
+        raise _unauthorized()
+    if not await refresh_token_crud.has_active_refresh_token_family(
+        session,
+        family_id,
+        datetime.now(timezone.utc),
     ):
         raise _unauthorized()
     return employee
@@ -213,6 +223,44 @@ async def refresh(
     return _token_response(tokens)
 
 
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    payload: RefreshRequest,
+    session: AsyncSession = Depends(get_db),
+) -> None:
+    raw_token = payload.refresh_token.get_secret_value()
+    try:
+        claims = decode_token(raw_token)
+    except jwt.PyJWTError as error:
+        raise _unauthorized() from error
+
+    if claims.get("token_type") != "refresh":
+        raise _unauthorized()
+    try:
+        employee_id = int(claims["sub"])
+        family_id = str(claims["family_id"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise _unauthorized() from error
+
+    token_record = await refresh_token_crud.get_refresh_token_for_update(
+        session,
+        hash_refresh_token(raw_token),
+    )
+    if (
+        token_record is None
+        or token_record.employee_id != employee_id
+        or token_record.family_id != family_id
+    ):
+        raise _unauthorized()
+
+    await refresh_token_crud.revoke_refresh_token_family(
+        session,
+        family_id,
+        datetime.now(timezone.utc),
+    )
+    await session.commit()
+
+
 @router.post(
     "/register",
     response_model=EmployeeResponse,
@@ -266,4 +314,13 @@ async def register_employee(
             detail="An employee with this email already exists or the data violates a database constraint",
         ) from error
 
-    return EmployeeResponse.model_validate(employee)
+    employee_with_skills = await employee_crud.get_employee_by_id_with_skills(
+        session,
+        employee.employee_id,
+    )
+    if employee_with_skills is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The created employee could not be loaded",
+        )
+    return EmployeeResponse.model_validate(employee_with_skills)

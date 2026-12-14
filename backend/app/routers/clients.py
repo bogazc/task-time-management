@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import clients as client_crud
 from app.crud import client_interactions as interaction_crud
+from app.core.constants import MAX_POSTGRES_INTEGER
 from app.db.database import get_db
 from app.models.employees import Employee
 from app.routers.auth import require_admin_or_pm
@@ -67,7 +68,7 @@ async def list_clients(
 
 @router.get("/{client_id}", response_model=ClientResponse)
 async def get_client(
-    client_id: int,
+    client_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ClientResponse:
@@ -82,8 +83,8 @@ async def get_client(
 
 @router.patch("/{client_id}", response_model=ClientResponse)
 async def update_client(
-    client_id: int,
     payload: ClientUpdateRequest,
+    client_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ClientResponse:
@@ -159,8 +160,16 @@ async def create_interaction(
 async def list_all_interactions(
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
-    client_id: int | None = Query(default=None, ge=1),
-    participant_employee_id: int | None = Query(default=None, ge=1),
+    client_id: int | None = Query(
+        default=None,
+        ge=1,
+        le=MAX_POSTGRES_INTEGER,
+    ),
+    participant_employee_id: int | None = Query(
+        default=None,
+        ge=1,
+        le=MAX_POSTGRES_INTEGER,
+    ),
     interaction_type: InteractionType | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -207,7 +216,7 @@ async def list_interaction_participants(
     response_model=ClientInteractionResponse,
 )
 async def get_interaction(
-    interaction_id: int,
+    interaction_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ClientInteractionResponse:
@@ -228,7 +237,7 @@ async def get_interaction(
     response_model=list[ClientInteractionResponse],
 )
 async def list_interactions(
-    client_id: int,
+    client_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
     interaction_type: InteractionType | None = None,

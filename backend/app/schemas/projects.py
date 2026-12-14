@@ -2,8 +2,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.constants import MAX_POSTGRES_INTEGER
+from app.schemas.base import RequestModel
 
 ProjectComplexity = Literal["LOW", "MEDIUM", "HIGH", "ENTERPRISE"]
 ProjectStatus = Literal["PLANNING", "IN_PROGRESS", "ON_HOLD", "COMPLETED"]
@@ -16,9 +18,9 @@ ProjectRole = Literal[
 ]
 
 
-class ProjectCreateRequest(BaseModel):
-    client_id: int = Field(gt=0)
-    manager_id: int = Field(gt=0)
+class ProjectCreateRequest(RequestModel):
+    client_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
+    manager_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
     name: str = Field(min_length=1, max_length=150)
     description: str | None = Field(default=None, max_length=10000)
     complexity_level: ProjectComplexity
@@ -28,6 +30,7 @@ class ProjectCreateRequest(BaseModel):
         max_digits=8,
         decimal_places=2,
     )
+    start_date: date = Field(default_factory=date.today)
     deadline: date
     status: ProjectStatus = "PLANNING"
 
@@ -47,10 +50,31 @@ class ProjectCreateRequest(BaseModel):
         value = value.strip()
         return value or None
 
+    @field_validator("deadline")
+    @classmethod
+    def reject_past_deadline(cls, value: date) -> date:
+        if value < date.today():
+            raise ValueError("Deadline cannot be in the past")
+        return value
 
-class ProjectUpdateRequest(BaseModel):
-    client_id: int | None = Field(default=None, gt=0)
-    manager_id: int | None = Field(default=None, gt=0)
+    @model_validator(mode="after")
+    def validate_project_dates(self) -> "ProjectCreateRequest":
+        if self.start_date > self.deadline:
+            raise ValueError("Project start date must not be after its deadline")
+        return self
+
+
+class ProjectUpdateRequest(RequestModel):
+    client_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
+    manager_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
     name: str | None = Field(default=None, min_length=1, max_length=150)
     description: str | None = Field(default=None, max_length=10000)
     complexity_level: ProjectComplexity | None = None
@@ -60,6 +84,7 @@ class ProjectUpdateRequest(BaseModel):
         max_digits=8,
         decimal_places=2,
     )
+    start_date: date | None = None
     deadline: date | None = None
     status: ProjectStatus | None = None
 
@@ -81,6 +106,13 @@ class ProjectUpdateRequest(BaseModel):
         value = value.strip()
         return value or None
 
+    @field_validator("deadline")
+    @classmethod
+    def reject_past_deadline(cls, value: date | None) -> date | None:
+        if value is not None and value < date.today():
+            raise ValueError("Deadline cannot be in the past")
+        return value
+
 
 class ProjectResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -92,17 +124,18 @@ class ProjectResponse(BaseModel):
     description: str | None
     complexity_level: ProjectComplexity
     estimated_hours: Decimal | None
+    start_date: date
     deadline: date
     status: ProjectStatus
 
 
-class ProjectMemberCreateRequest(BaseModel):
-    employee_id: int = Field(gt=0)
+class ProjectMemberCreateRequest(RequestModel):
+    employee_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
     project_role: ProjectRole
     allocation_percentage: int = Field(ge=1, le=100)
 
 
-class ProjectMemberUpdateRequest(BaseModel):
+class ProjectMemberUpdateRequest(RequestModel):
     project_role: ProjectRole | None = None
     allocation_percentage: int | None = Field(default=None, ge=1, le=100)
 
@@ -123,8 +156,8 @@ class ProjectMemberResponse(BaseModel):
     allocation_percentage: int
 
 
-class ProjectTechnologyCreateRequest(BaseModel):
-    technology_id: int = Field(gt=0)
+class ProjectTechnologyCreateRequest(RequestModel):
+    technology_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
     architect_notes: str | None = Field(default=None, max_length=10000)
 
     @field_validator("architect_notes")
@@ -136,7 +169,7 @@ class ProjectTechnologyCreateRequest(BaseModel):
         return value or None
 
 
-class ProjectTechnologyUpdateRequest(BaseModel):
+class ProjectTechnologyUpdateRequest(RequestModel):
     architect_notes: str | None = Field(default=None, max_length=10000)
 
     @field_validator("architect_notes")
