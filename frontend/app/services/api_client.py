@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 from typing import Any
 
@@ -136,6 +137,15 @@ def login(email: str, password: str) -> None:
     if response.status_code != 200:
         raise ApiError(response.status_code, _error_message(response))
     store_tokens(response.json())
+
+
+def logout() -> None:
+    """Unieważnia refresh token w backendzie (POST /auth/logout) i czyści sesję."""
+    refresh_token = st.session_state.get(REFRESH_TOKEN_KEY)
+    if refresh_token:
+        with contextlib.suppress(ApiError):
+            _send("POST", "/auth/logout", json={"refresh_token": refresh_token})
+    clear_session()
 
 
 def request(

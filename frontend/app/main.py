@@ -56,7 +56,7 @@ def confirm_logout() -> None:
     st.write("Czy na pewno chcesz się wylogować?")
     yes, no = st.columns(2)
     if yes.button("Tak, wyloguj", type="primary", width="stretch"):
-        api_client.clear_session()
+        api_client.logout()
         st.rerun()
     if no.button("Anuluj", width="stretch"):
         st.rerun()
