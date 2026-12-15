@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import contextlib
 import os
 from typing import Any
@@ -33,6 +31,13 @@ _DETAIL_TRANSLATIONS = {
     "An employee with this email already exists or the data violates a database constraint": (
         "Pracownik z tym adresem e-mail już istnieje albo dane naruszają ograniczenia bazy."
     ),
+    "Client not found": "Nie znaleziono klienta.",
+    "At least one client field must be provided": "Nie zmieniono żadnego pola.",
+    "Client fields cannot be null": "Pola klienta nie mogą być puste.",
+    "One or more client IDs do not exist": "Wybrany klient nie istnieje.",
+    "One or more participant employee IDs do not exist or are inactive": (
+        "Wybrany uczestnik nie istnieje albo jest nieaktywny."
+    ),
 }
 
 _FIELD_LABELS = {
@@ -46,6 +51,14 @@ _FIELD_LABELS = {
     "proficiency_level": "Poziom",
     "technology_id": "Technologia",
     "is_active": "Status",
+    "company_name": "Nazwa firmy",
+    "contact_person": "Osoba kontaktowa",
+    "contact_email": "E-mail kontaktowy",
+    "status": "Status",
+    "interaction_type": "Typ",
+    "notes": "Notatka",
+    "client_ids": "Klienci",
+    "participant_employee_ids": "Uczestnicy",
 }
 
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import NoReturn
 
 import streamlit as st
@@ -88,9 +86,9 @@ def stop_on_api_error(error: ApiError) -> NoReturn:
     st.stop()
 
 
-def todo_backend(message: str) -> None:
-    """Informacja o funkcji, która czeka na endpoint w backendzie."""
-    st.info(message, icon=":material/construction:")
+def todo_backend(feature: str) -> None:
+    """Krótki znacznik funkcji, która czeka na endpoint w backendzie, np. "Czas pracy: TODO"."""
+    st.info(f"{feature}: TODO", icon=":material/construction:")
 
 
 _FLASH_KEY = "ui_flash_message"

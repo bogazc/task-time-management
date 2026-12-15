@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from datetime import date, timedelta
 
 import streamlit as st
@@ -24,10 +22,7 @@ today = date.today()
 page_header(f"Dzień dobry, {user.display_name}", f"Podsumowanie na {today:%d.%m.%Y}")
 
 if user.role not in (ROLE_ADMIN, ROLE_PM):
-    todo_backend(
-        "Backend nie udostępnia jeszcze danych dla ról DEVELOPER, ANALYST i TESTER. "
-        "Twoje zadania i czas pracy pojawią się tutaj po dodaniu odpowiednich endpointów."
-    )
+    todo_backend("Dane ról")
     st.stop()
 
 try:
@@ -75,10 +70,7 @@ if projects:
             }
         )
     st.dataframe(rows, hide_index=True, width="stretch")
-    todo_backend(
-        "Porównanie czasu zaraportowanego z estymacją pojawi się po dodaniu "
-        "endpointów ewidencji czasu pracy (time_logs)."
-    )
+    todo_backend("Czas pracy")
 else:
     st.info("Brak otwartych projektów.")
 

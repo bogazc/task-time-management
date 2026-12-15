@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import streamlit as st
 
 from components.ui import SYSTEM_ROLE_LABELS, show_api_error
@@ -76,6 +74,7 @@ MANAGERS = (ROLE_ADMIN, ROLE_PM)
 # Sekcja menu, plik strony, tytuł, ikona i role, które mają dostęp do danych strony w API.
 PAGES = [
     ("Start", "pages/01_Dashboard.py", "Dashboard", ":material/dashboard:", ALL_ROLES),
+    ("Moduły", "pages/02_Klienci_i_CRM.py", "Klienci i CRM", ":material/handshake:", MANAGERS),
 ]
 
 
