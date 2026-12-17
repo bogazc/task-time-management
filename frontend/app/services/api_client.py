@@ -13,7 +13,6 @@ ACCESS_TOKEN_KEY = "auth_access_token"
 REFRESH_TOKEN_KEY = "auth_refresh_token"
 FLASH_KEY = "auth_flash_message"
 
-# Komunikaty `detail` zwracane przez backend, przetłumaczone na polski.
 _DETAIL_TRANSLATIONS = {
     "Invalid or expired credentials": "Nieprawidłowe lub wygasłe dane logowania.",
     "Administrator privileges are required": "Ta operacja wymaga roli ADMIN.",
@@ -38,6 +37,41 @@ _DETAIL_TRANSLATIONS = {
     "One or more participant employee IDs do not exist or are inactive": (
         "Wybrany uczestnik nie istnieje albo jest nieaktywny."
     ),
+    "Project not found": "Nie znaleziono projektu.",
+    "At least one project field must be provided": "Nie zmieniono żadnego pola.",
+    "Client ID does not exist": "Wybrany klient nie istnieje.",
+    "Projects cannot be created for inactive clients": (
+        "Nie można utworzyć projektu dla nieaktywnego klienta."
+    ),
+    "Projects cannot be assigned to inactive clients": (
+        "Nie można przypisać projektu do nieaktywnego klienta."
+    ),
+    "Project manager must be an active administrator or project manager": (
+        "Kierownikiem projektu może być tylko aktywny ADMIN lub PM."
+    ),
+    "Project start date must not be after its deadline": (
+        "Data rozpoczęcia nie może być późniejsza niż termin."
+    ),
+    "Deadline cannot be in the past": "Termin nie może być w przeszłości.",
+    "Employee ID does not exist or the employee is inactive": (
+        "Pracownik nie istnieje albo jest nieaktywny."
+    ),
+    "Employee is already assigned to this project": "Pracownik jest już w zespole projektu.",
+    "Adding this project allocation would exceed the employee's 100% allocation limit": (
+        "Przekroczony limit 100% alokacji pracownika."
+    ),
+    "Updating this project allocation would exceed the employee's 100% allocation limit": (
+        "Przekroczony limit 100% alokacji pracownika."
+    ),
+    "Project member not found": "Nie znaleziono członka zespołu.",
+    "Project members assigned to unfinished tasks cannot be removed": (
+        "Nie można usunąć osoby przypisanej do niezakończonych zadań."
+    ),
+    "Technology ID does not exist": "Wybrana technologia nie istnieje.",
+    "Technology is already recommended for this project": (
+        "Ta technologia jest już w rekomendacjach projektu."
+    ),
+    "Project technology recommendation not found": "Nie znaleziono rekomendacji technologii.",
 }
 
 _FIELD_LABELS = {
@@ -59,6 +93,18 @@ _FIELD_LABELS = {
     "notes": "Notatka",
     "client_ids": "Klienci",
     "participant_employee_ids": "Uczestnicy",
+    "name": "Nazwa",
+    "description": "Opis",
+    "client_id": "Klient",
+    "manager_id": "Kierownik",
+    "complexity_level": "Złożoność",
+    "estimated_hours": "Estymacja (h)",
+    "start_date": "Data rozpoczęcia",
+    "deadline": "Termin",
+    "employee_id": "Pracownik",
+    "project_role": "Rola w projekcie",
+    "allocation_percentage": "Alokacja (%)",
+    "architect_notes": "Notatki architekta",
 }
 
 
@@ -86,7 +132,8 @@ def _format_validation_errors(detail: list[Any]) -> str:
             continue
         location = [str(part) for part in item.get("loc", []) if part not in ("body", "query")]
         field = _FIELD_LABELS.get(location[-1], location[-1]) if location else ""
-        message = str(item.get("msg", "niepoprawna wartość"))
+        message = str(item.get("msg", "niepoprawna wartość")).removeprefix("Value error, ")
+        message = _DETAIL_TRANSLATIONS.get(message, message)
         messages.append(f"{field}: {message}" if field else message)
     return "Niepoprawne dane: " + "; ".join(messages) if messages else "Niepoprawne dane."
 

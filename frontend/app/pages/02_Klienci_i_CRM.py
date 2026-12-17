@@ -4,10 +4,9 @@ from components.auth_guard import require_login, require_roles
 from components.ui import (
     CLIENT_STATUS_LABELS,
     INTERACTION_TYPE_LABELS,
-    flash_success,
     label,
     page_header,
-    show_api_error,
+    save,
     show_flash,
     stop_on_api_error,
 )
@@ -28,17 +27,6 @@ except ApiError as error:
 
 client_names = {c["client_id"]: c["company_name"] for c in clients}
 employee_names = {e["employee_id"]: reference.person_name(e) for e in employees}
-
-
-def save(method: str, path: str, data: dict, message: str) -> None:
-    """Wysyła formularz do API; po sukcesie pokazuje komunikat i odświeża stronę."""
-    try:
-        api_client.request(method, path, json=data)
-    except ApiError as error:
-        show_api_error(error)
-        return
-    flash_success(message)
-    st.rerun()
 
 
 tab_clients, tab_interactions = st.tabs(["Klienci", "Interakcje"])

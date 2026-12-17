@@ -2,6 +2,7 @@ from typing import NoReturn
 
 import streamlit as st
 
+from services import api_client
 from services.api_client import ApiError, SessionExpiredError, clear_session
 
 SYSTEM_ROLE_LABELS = {
@@ -103,3 +104,14 @@ def show_flash() -> None:
     message = st.session_state.pop(_FLASH_KEY, None)
     if message:
         st.success(message, icon=":material/check_circle:")
+
+
+def save(method: str, path: str, data: dict | None, message: str) -> None:
+    """Wysyła dane do API; po sukcesie pokazuje komunikat i odświeża stronę."""
+    try:
+        api_client.request(method, path, json=data)
+    except ApiError as error:
+        show_api_error(error)
+        return
+    flash_success(message)
+    st.rerun()

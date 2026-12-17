@@ -11,8 +11,6 @@ USER_KEY = "auth_current_user"
 
 ROLE_ADMIN = "ADMIN"
 ROLE_PM = "PM"
-# DEVELOPER, ANALYST i TESTER mają w backendzie identyczne (zerowe) uprawnienia,
-# więc bez /auth/me nie da się ich rozróżnić. Traktujemy je jako jedną grupę.
 ROLE_EXECUTOR = "EXECUTOR"
 
 
@@ -65,7 +63,7 @@ def load_current_user() -> CurrentUser:
     token = st.session_state.get(api_client.ACCESS_TOKEN_KEY, "")
     employee_id = _employee_id_from_token(token)
     if employee_id is None:
-        raise ApiError(401, "Niepoprawny token logowania.")
+        raise ApiError(401, "Niepoprawne dane logowania. Zaloguj się ponownie.")
 
     if _can_access("/employees"):
         role = ROLE_ADMIN
