@@ -72,6 +72,15 @@ _DETAIL_TRANSLATIONS = {
         "Ta technologia jest już w rekomendacjach projektu."
     ),
     "Project technology recommendation not found": "Nie znaleziono rekomendacji technologii.",
+    "Password must contain between 12 and 128 characters": "Hasło musi mieć od 12 do 128 znaków.",
+    "Name must not be empty": "Pole nie może być puste.",
+    "Each technology can only be assigned once": "Każdą technologię można przypisać raz.",
+    "An administrator cannot deactivate their own account": (
+        "Nie możesz dezaktywować własnego konta."
+    ),
+    "The last active administrator cannot be deactivated": (
+        "Nie można dezaktywować ostatniego aktywnego administratora."
+    ),
 }
 
 _FIELD_LABELS = {

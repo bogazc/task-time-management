@@ -76,6 +76,7 @@ PAGES = [
     ("Start", "pages/01_Dashboard.py", "Dashboard", ":material/dashboard:", ALL_ROLES),
     ("Moduły", "pages/02_Klienci_i_CRM.py", "Klienci i CRM", ":material/handshake:", MANAGERS),
     ("Moduły", "pages/03_Projekty_i_Zespoly.py", "Projekty i Zespoły", ":material/work:", MANAGERS),
+    ("Moduły", "pages/06_Technologie_i_Kadry.py","Technologie i Kadry", ":material/badge:", MANAGERS),
 ]
 
 
