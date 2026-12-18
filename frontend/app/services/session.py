@@ -1,9 +1,6 @@
 import base64
 import json
-from dataclasses import dataclass
-
 import streamlit as st
-
 from services import api_client
 from services.api_client import ApiError
 
@@ -13,76 +10,64 @@ ROLE_ADMIN = "ADMIN"
 ROLE_PM = "PM"
 ROLE_EXECUTOR = "EXECUTOR"
 
-
-@dataclass(frozen=True)
 class CurrentUser:
-    employee_id: int
-    role: str
-    display_name: str
+    """Zalogowany użytkownik: jego ID, rola i imię z nazwiskiem."""
 
-    @property
-    def is_admin(self) -> bool:
-        return self.role == ROLE_ADMIN
+    def __init__(self, employee_id, role, display_name):
+        self.employee_id = employee_id
+        self.role = role
+        self.display_name = display_name
+        self.is_admin = role == ROLE_ADMIN
 
-
-def _employee_id_from_token(token: str) -> int | None:
-    """Odczytuje ``sub`` z payloadu JWT (bez weryfikacji podpisu, robi to backend)."""
+def employee_id_from_token(token):
     try:
-        payload_b64 = token.split(".")[1]
-        payload_b64 += "=" * (-len(payload_b64) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(payload_b64))
+        payload_part = token.split(".")[1]
+        while len(payload_part) % 4 != 0:
+            payload_part = payload_part + "="
+        payload = json.loads(base64.urlsafe_b64decode(payload_part))
         return int(payload["sub"])
     except (IndexError, KeyError, TypeError, ValueError):
         return None
 
-
-def _can_access(path: str) -> bool:
+def can_access(path):
+    """Sprawdza, czy zalogowany użytkownik może odczytać daną listę w API."""
     try:
-        api_client.get_page(path, None, limit=1, offset=0)
+        api_client.request("GET", path, params={"limit": 1})
     except ApiError as error:
-        if error.is_forbidden:
+        if error.status_code == 403:
             return False
         raise
     return True
 
-
-def _find_display_name(path: str, employee_id: int) -> str | None:
+def find_display_name(path, employee_id):
+    """Szuka imienia i nazwiska pracownika na liście pobranej z API."""
     for person in api_client.get_all(path):
         if person["employee_id"] == employee_id:
-            return f"{person['first_name']} {person['last_name']}"
+            return person["first_name"] + " " + person["last_name"]
     return None
 
-
-def load_current_user() -> CurrentUser:
-    """Ustala rolę po zalogowaniu i zapisuje użytkownika w sesji.
-
-    TODO: backend endpoint GET /auth/me (rola i dane zalogowanego pracownika).
-    Do tego czasu rolę wykrywamy próbnymi zapytaniami:
-    GET /employees odpowiada 200 tylko dla ADMIN, GET /projects dla ADMIN i PM.
-    """
+def load_current_user():
     token = st.session_state.get(api_client.ACCESS_TOKEN_KEY, "")
-    employee_id = _employee_id_from_token(token)
+    employee_id = employee_id_from_token(token)
     if employee_id is None:
         raise ApiError(401, "Niepoprawne dane logowania. Zaloguj się ponownie.")
 
-    if _can_access("/employees"):
+    if can_access("/employees"):
         role = ROLE_ADMIN
-        name = _find_display_name("/employees", employee_id)
-    elif _can_access("/projects"):
+        name = find_display_name("/employees", employee_id)
+    elif can_access("/projects"):
         role = ROLE_PM
-        name = _find_display_name("/client-interactions/participants", employee_id)
+        name = find_display_name("/client-interactions/participants", employee_id)
     else:
         role = ROLE_EXECUTOR
         name = None
 
-    user = CurrentUser(
-        employee_id=employee_id,
-        role=role,
-        display_name=name or f"Pracownik #{employee_id}",
-    )
+    if name is None:
+        name = f"Pracownik #{employee_id}"
+
+    user = CurrentUser(employee_id, role, name)
     st.session_state[USER_KEY] = user
     return user
 
-
-def current_user() -> CurrentUser | None:
+def current_user():
     return st.session_state.get(USER_KEY)

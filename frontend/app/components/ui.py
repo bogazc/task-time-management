@@ -1,7 +1,4 @@
-from typing import NoReturn
-
 import streamlit as st
-
 from services import api_client
 from services.api_client import ApiError, SessionExpiredError, clear_session
 
@@ -62,52 +59,79 @@ TASK_STATUS_LABELS = {
     "DONE": "Zrobione",
 }
 
-
-def label(mapping: dict[str, str], value: str | None, empty: str = "–") -> str:
+def label(names, value):
+    """Polska nazwa wartości z backendu."""
     if value is None:
-        return empty
-    return mapping.get(value, value)
+        return "–"
+    if value in names:
+        return names[value]
+    return value
 
+def number_or_zero(value):
+    """Liczba z API albo 0, gdy pole jest puste."""
+    if value is None:
+        return 0.0
+    return float(value)
 
-def page_header(title: str, subtitle: str) -> None:
+def text_or_empty(value):
+    """Tekst z API albo pusty napis, gdy pole jest puste (None)."""
+    if value is None:
+        return ""
+    return value
+
+def filter_selectbox(place, title, names, all_text, key=None):
+    """Lista wyboru do filtra. Pierwsza opcja (all_text) zwraca None, czyli „bez filtra”.
+
+    place to miejsce na stronie: st albo kolumna z st.columns().
+    """
+    options = {None: all_text}
+    for value in names:
+        options[value] = names[value]
+    return place.selectbox(title, list(options), format_func=options.get, key=key)
+
+def changed_fields(original, edited):
+    """Zwraca tylko pola, których wartość różni się od oryginału (do zapytania PATCH)."""
+    changes = {}
+    for field in edited:
+        if edited[field] != original[field]:
+            changes[field] = edited[field]
+    return changes
+
+def page_header(title, subtitle):
     st.title(title)
     st.caption(subtitle)
 
-
-def show_api_error(error: ApiError) -> None:
+def show_api_error(error):
     """Pokazuje błąd API; przy wygasłej sesji wraca do ekranu logowania."""
     if isinstance(error, SessionExpiredError):
         clear_session(error.message)
         st.rerun()
     st.error(error.message, icon=":material/error:")
 
-
-def stop_on_api_error(error: ApiError) -> NoReturn:
+def stop_on_api_error(error):
+    """Pokazuje błąd API i zatrzymuje dalsze rysowanie strony."""
     show_api_error(error)
     st.stop()
 
-
-def todo_backend(feature: str) -> None:
-    """Krótki znacznik funkcji, która czeka na endpoint w backendzie, np. "Czas pracy: TODO"."""
+def todo_backend(feature):
+    """Krótki znacznik funkcji, która czeka na endpoint w backendzie."""
     st.info(f"{feature}: TODO", icon=":material/construction:")
 
+FLASH_KEY = "ui_flash_message"
 
-_FLASH_KEY = "ui_flash_message"
+def flash_success(message):
+    """Zapamiętuje komunikat sukcesu, żeby pokazać go po odświeżeniu strony (st.rerun)."""
+    st.session_state[FLASH_KEY] = message
 
-
-def flash_success(message: str) -> None:
-    """Zapamiętuje komunikat sukcesu do pokazania po ``st.rerun()``."""
-    st.session_state[_FLASH_KEY] = message
-
-
-def show_flash() -> None:
-    message = st.session_state.pop(_FLASH_KEY, None)
-    if message:
+def show_flash():
+    """Pokazuje zapamiętany komunikat sukcesu (jeden raz)."""
+    if FLASH_KEY in st.session_state:
+        message = st.session_state[FLASH_KEY]
+        del st.session_state[FLASH_KEY]
         st.success(message, icon=":material/check_circle:")
 
-
-def save(method: str, path: str, data: dict | None, message: str) -> None:
-    """Wysyła dane do API; po sukcesie pokazuje komunikat i odświeża stronę."""
+def save(method, path, data, message):
+    """Wysyła dane do API; po sukcesie zapamiętuje komunikat i odświeża stronę."""
     try:
         api_client.request(method, path, json=data)
     except ApiError as error:
@@ -115,3 +139,11 @@ def save(method: str, path: str, data: dict | None, message: str) -> None:
         return
     flash_success(message)
     st.rerun()
+
+def save_changes(path, original, edited, message):
+    """Zapisuje (PATCH) tylko zmienione pola; gdy nic się nie zmieniło, mówi o tym."""
+    changes = changed_fields(original, edited)
+    if len(changes) == 0:
+        st.info("Nie zmieniono żadnego pola.")
+        return
+    save("PATCH", path, changes, message)

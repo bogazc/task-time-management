@@ -1,19 +1,16 @@
-import contextlib
 import os
-from typing import Any
-
 import httpx
 import streamlit as st
 
 API_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 TIMEOUT = httpx.Timeout(8.0, connect=3.0)
-MAX_PAGE_SIZE = 100
+PAGE_SIZE = 100
 
 ACCESS_TOKEN_KEY = "auth_access_token"
 REFRESH_TOKEN_KEY = "auth_refresh_token"
 FLASH_KEY = "auth_flash_message"
 
-_DETAIL_TRANSLATIONS = {
+DETAIL_TRANSLATIONS = {
     "Invalid or expired credentials": "Nieprawidłowe lub wygasłe dane logowania.",
     "Administrator privileges are required": "Ta operacja wymaga roli ADMIN.",
     "Administrator or project manager privileges are required": (
@@ -83,7 +80,8 @@ _DETAIL_TRANSLATIONS = {
     ),
 }
 
-_FIELD_LABELS = {
+# Nazwy pól używane w komunikatach o błędach walidacji.
+FIELD_LABELS = {
     "email": "E-mail",
     "password": "Hasło",
     "first_name": "Imię",
@@ -116,47 +114,56 @@ _FIELD_LABELS = {
     "architect_notes": "Notatki architekta",
 }
 
-
 class ApiError(Exception):
     """Błąd komunikacji z API z komunikatem gotowym do pokazania użytkownikowi."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code, message):
         super().__init__(message)
         self.status_code = status_code
         self.message = message
 
-    @property
-    def is_forbidden(self) -> bool:
-        return self.status_code == 403
-
-
 class SessionExpiredError(ApiError):
-    """Nie udało się odświeżyć sesji; użytkownik musi zalogować się ponownie."""
+    """Nie udało się odświeżyć sesji – użytkownik musi zalogować się ponownie."""
 
+def translate(message):
+    if message in DETAIL_TRANSLATIONS:
+        return DETAIL_TRANSLATIONS[message]
+    return message
 
-def _format_validation_errors(detail: list[Any]) -> str:
+def format_validation_errors(errors):
     messages = []
-    for item in detail:
-        if not isinstance(item, dict):
-            continue
-        location = [str(part) for part in item.get("loc", []) if part not in ("body", "query")]
-        field = _FIELD_LABELS.get(location[-1], location[-1]) if location else ""
-        message = str(item.get("msg", "niepoprawna wartość")).removeprefix("Value error, ")
-        message = _DETAIL_TRANSLATIONS.get(message, message)
-        messages.append(f"{field}: {message}" if field else message)
-    return "Niepoprawne dane: " + "; ".join(messages) if messages else "Niepoprawne dane."
+    for error in errors:
+        field = ""
+        location = error.get("loc", [])
+        if len(location) > 0:
+            field_name = str(location[-1])
+            if field_name not in ("body", "query"):
+                field = FIELD_LABELS.get(field_name, field_name)
 
+        message = str(error.get("msg", "niepoprawna wartość"))
+        message = message.replace("Value error, ", "")
+        message = translate(message)
 
-def _error_message(response: httpx.Response) -> str:
+        if field:
+            messages.append(field + ": " + message)
+        else:
+            messages.append(message)
+
+    if len(messages) == 0:
+        return "Niepoprawne dane."
+    return "Niepoprawne dane: " + "; ".join(messages)
+
+def error_message(response):
+    """Zamienia odpowiedź z błędem na tekst dla użytkownika."""
     try:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
         detail = None
 
     if isinstance(detail, list):
-        return _format_validation_errors(detail)
+        return format_validation_errors(detail)
     if isinstance(detail, str):
-        return _DETAIL_TRANSLATIONS.get(detail, detail)
+        return translate(detail)
     if response.status_code == 403:
         return "Brak uprawnień do tej operacji."
     if response.status_code == 404:
@@ -168,117 +175,101 @@ def _error_message(response: httpx.Response) -> str:
         )
     return f"Nieoczekiwana odpowiedź serwera (HTTP {response.status_code})."
 
-
-def _send(method: str, path: str, **kwargs: Any) -> httpx.Response:
+def send(method, path, json=None, params=None, headers=None):
+    """Wysyła zapytanie HTTP do backendu. Brak połączenia zamienia na ApiError."""
     try:
-        return httpx.request(method, f"{API_URL}{path}", timeout=TIMEOUT, **kwargs)
+        return httpx.request(
+            method,
+            API_URL + path,
+            json=json,
+            params=params,
+            headers=headers,
+            timeout=TIMEOUT,
+        )
     except httpx.RequestError as error:
         raise ApiError(0, f"Brak połączenia z backendem ({API_URL}).") from error
 
-
-def store_tokens(tokens: dict[str, Any]) -> None:
+def store_tokens(tokens):
     st.session_state[ACCESS_TOKEN_KEY] = tokens["access_token"]
     st.session_state[REFRESH_TOKEN_KEY] = tokens["refresh_token"]
 
-
-def clear_session(flash_message: str | None = None) -> None:
+def clear_session(flash_message=None):
+    """Usuwa wszystko z sesji (wylogowanie). Komunikat pokaże się na ekranie logowania."""
     st.session_state.clear()
     if flash_message:
         st.session_state[FLASH_KEY] = flash_message
 
-
-def _refresh_tokens() -> bool:
+def refresh_tokens():
+    """Pobiera nowe tokeny za pomocą refresh tokena. Zwraca True, jeśli się udało."""
     refresh_token = st.session_state.get(REFRESH_TOKEN_KEY)
     if not refresh_token:
         return False
-    response = _send("POST", "/auth/refresh", json={"refresh_token": refresh_token})
+    response = send("POST", "/auth/refresh", json={"refresh_token": refresh_token})
     if response.status_code != 200:
         return False
     store_tokens(response.json())
     return True
 
-
-def login(email: str, password: str) -> None:
+def login(email, password):
     """Loguje użytkownika (POST /auth/login) i zapisuje tokeny w sesji."""
-    response = _send("POST", "/auth/login", json={"email": email, "password": password})
+    response = send("POST", "/auth/login", json={"email": email, "password": password})
     if response.status_code == 401:
         raise ApiError(401, "Nieprawidłowy e-mail lub hasło.")
     if response.status_code != 200:
-        raise ApiError(response.status_code, _error_message(response))
+        raise ApiError(response.status_code, error_message(response))
     store_tokens(response.json())
 
-
-def logout() -> None:
+def logout():
     """Unieważnia refresh token w backendzie (POST /auth/logout) i czyści sesję."""
     refresh_token = st.session_state.get(REFRESH_TOKEN_KEY)
     if refresh_token:
-        with contextlib.suppress(ApiError):
-            _send("POST", "/auth/logout", json={"refresh_token": refresh_token})
+        try:
+            send("POST", "/auth/logout", json={"refresh_token": refresh_token})
+        except ApiError:
+            pass
     clear_session()
 
+def auth_headers():
+    """Nagłówek z access tokenem, którego backend wymaga przy każdym zapytaniu."""
+    token = st.session_state.get(ACCESS_TOKEN_KEY)
+    if token:
+        return {"Authorization": "Bearer " + token}
+    return {}
 
-def request(
-    method: str,
-    path: str,
-    *,
-    json: Any = None,
-    params: Any = None,
-) -> Any:
-    """Wysyła uwierzytelnione żądanie i zwraca zdekodowany JSON (``None`` dla 204)."""
+def request(method, path, json=None, params=None):
+    response = send(method, path, json=json, params=params, headers=auth_headers())
 
-    def send() -> httpx.Response:
-        headers = {}
-        token = st.session_state.get(ACCESS_TOKEN_KEY)
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        return _send(method, path, json=json, params=params, headers=headers)
-
-    response = send()
     if response.status_code == 401:
-        if not _refresh_tokens():
+        if not refresh_tokens():
             raise SessionExpiredError(401, "Sesja wygasła. Zaloguj się ponownie.")
-        response = send()
+        response = send(method, path, json=json, params=params, headers=auth_headers())
         if response.status_code == 401:
             raise SessionExpiredError(401, "Sesja wygasła. Zaloguj się ponownie.")
 
     if response.is_error:
-        raise ApiError(response.status_code, _error_message(response))
+        raise ApiError(response.status_code, error_message(response))
     if response.status_code == 204 or not response.content:
-        return None
+        return None  # odpowiedź bez treści, np. po usunięciu
     return response.json()
 
+def get(path):
+    return request("GET", path)
 
-def get(path: str, params: Any = None) -> Any:
-    return request("GET", path, params=params)
+def get_all(path, filters=None):
+    params = {}
+    if filters:
+        for name in filters:
+            if filters[name] is not None:
+                params[name] = filters[name]
 
-
-def get_page(path: str, params: dict[str, Any] | None, limit: int, offset: int) -> list[Any]:
-    query = _to_query(params)
-    query += [("limit", limit), ("offset", offset)]
-    return request("GET", path, params=query)
-
-
-def get_all(path: str, params: dict[str, Any] | None = None, max_pages: int = 50) -> list[Any]:
-    """Pobiera wszystkie strony listy paginowanej (``limit``/``offset``)."""
-    items: list[Any] = []
-    for page in range(max_pages):
-        batch = get_page(path, params, MAX_PAGE_SIZE, page * MAX_PAGE_SIZE)
-        items.extend(batch)
-        if len(batch) < MAX_PAGE_SIZE:
+    items = []
+    offset = 0
+    while True:
+        params["limit"] = PAGE_SIZE
+        params["offset"] = offset
+        page = request("GET", path, params=params)
+        items.extend(page)
+        if len(page) < PAGE_SIZE:
             break
+        offset = offset + PAGE_SIZE
     return items
-
-
-def _to_query(params: dict[str, Any] | None) -> list[tuple[str, Any]]:
-    """Zamienia słownik na listę par; listy dają powtórzone parametry (np. technology_ids)."""
-    query: list[tuple[str, Any]] = []
-    for key, value in (params or {}).items():
-        if value is None or value == "" or value == []:
-            continue
-        if isinstance(value, list | tuple | set):
-            query.extend((key, item) for item in value)
-        elif isinstance(value, bool):
-            query.append((key, "true" if value else "false"))
-        else:
-            query.append((key, value))
-    return query

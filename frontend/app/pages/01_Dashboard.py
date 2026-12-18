@@ -1,12 +1,11 @@
 from datetime import date, timedelta
-
 import streamlit as st
-
 from components.auth_guard import require_login
 from components.ui import (
     PROJECT_STATUS_LABELS,
     TASK_STATUS_LABELS,
     label,
+    number_or_zero,
     page_header,
     stop_on_api_error,
     todo_backend,
@@ -15,80 +14,109 @@ from services import api_client, reference
 from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
 
-OPEN_TASK_STATUSES = ("BACKLOG", "TODO")
+OPEN_TASK_STATUSES = ["BACKLOG", "TODO"]  # zadania, których nikt jeszcze nie zaczął
+
+def deadline_of(item):
+    """Termin projektu lub zadania – używany do sortowania po terminie."""
+    return item["deadline"]
 
 user = require_login()
 today = date.today()
 page_header(f"Dzień dobry, {user.display_name}", f"Podsumowanie na {today:%d.%m.%Y}")
 
-if user.role not in (ROLE_ADMIN, ROLE_PM):
+if user.role != ROLE_ADMIN and user.role != ROLE_PM:
     todo_backend("Dane ról")
     st.stop()
 
+# Pobranie danych z API
 try:
-    projects = [p for p in reference.projects() if p["status"] != "COMPLETED"]
-    clients = {c["client_id"]: c for c in reference.clients()}
-    tasks_by_project = {
-        p["project_id"]: api_client.get_all(f"/projects/{p['project_id']}/tasks") for p in projects
-    }
+    clients = reference.clients()
+    projects = []  # tylko projekty, które nie są zakończone
+    tasks_by_project = {}  # {ID projektu: lista jego zadań}
+    for project in reference.projects():
+        if project["status"] == "COMPLETED":
+            continue
+        projects.append(project)
+        project_id = project["project_id"]
+        tasks_by_project[project_id] = api_client.get_all(f"/projects/{project_id}/tasks")
 except ApiError as error:
     stop_on_api_error(error)
 
-project_names = {p["project_id"]: p["name"] for p in projects}
-all_tasks = [task for tasks in tasks_by_project.values() for task in tasks]
-my_tasks = [t for t in all_tasks if user.employee_id in t["employee_ids"] and t["status"] != "DONE"]
-free_tasks = [t for t in all_tasks if not t["employee_ids"] and t["status"] in OPEN_TASK_STATUSES]
-deadline_soon = [
-    p for p in projects if date.fromisoformat(p["deadline"]) <= today + timedelta(days=30)
-]
+client_names = reference.names_by_id(clients, "client_id", "company_name")
+project_names = reference.names_by_id(projects, "project_id", "name")
 
-c1, c2, c3 = st.columns(3)
-c1.metric("Otwarte projekty", len(projects))
-c2.metric("Terminy w ciągu 30 dni", len(deadline_soon))
-c3.metric("Aktywni klienci", sum(c["status"] == "ACTIVE" for c in clients.values()))
+active_clients = 0
+for client in clients:
+    if client["status"] == "ACTIVE":
+        active_clients = active_clients + 1
 
-c4, c5, _ = st.columns(3)
-c4.metric("Moje otwarte zadania", len(my_tasks))
-c5.metric("Wolne zadania bez wykonawcy", len(free_tasks))
+deadline_limit = today + timedelta(days=30)
+deadline_soon = 0
+my_tasks = []
+free_tasks = 0
+for project in projects:
+    if date.fromisoformat(project["deadline"]) <= deadline_limit:
+        deadline_soon = deadline_soon + 1
+    for task in tasks_by_project[project["project_id"]]:
+        if user.employee_id in task["employee_ids"] and task["status"] != "DONE":
+            my_tasks.append(task)
+        if len(task["employee_ids"]) == 0 and task["status"] in OPEN_TASK_STATUSES:
+            free_tasks = free_tasks + 1
 
+column1, column2, column3 = st.columns(3)
+column1.metric("Otwarte projekty", len(projects))
+column2.metric("Terminy w ciągu 30 dni", deadline_soon)
+column3.metric("Aktywni klienci", active_clients)
+
+column4, column5, column6 = st.columns(3)
+column4.metric("Moje otwarte zadania", len(my_tasks))
+column5.metric("Wolne zadania bez wykonawcy", free_tasks)
+
+# Tabela otwartych projektów
 st.subheader("Otwarte projekty")
-if projects:
+if len(projects) == 0:
+    st.info("Brak otwartych projektów.")
+else:
     rows = []
-    for p in sorted(projects, key=lambda p: p["deadline"]):
-        tasks = tasks_by_project[p["project_id"]]
-        client = clients.get(p["client_id"])
+    for project in sorted(projects, key=deadline_of):
+        tasks = tasks_by_project[project["project_id"]]
+        done_tasks = 0
+        task_hours = 0.0
+        for task in tasks:
+            if task["status"] == "DONE":
+                done_tasks = done_tasks + 1
+            task_hours = task_hours + number_or_zero(task["estimated_hours"])
+
+        days_left = (date.fromisoformat(project["deadline"]) - today).days
         rows.append(
             {
-                "Projekt": p["name"],
-                "Klient": client["company_name"] if client else "–",
-                "Status": label(PROJECT_STATUS_LABELS, p["status"]),
-                "Termin": p["deadline"],
-                "Dni do terminu": (date.fromisoformat(p["deadline"]) - today).days,
-                "Zadania zrobione": f"{sum(t['status'] == 'DONE' for t in tasks)} / {len(tasks)}",
-                "Estymacja projektu (h)": float(p["estimated_hours"] or 0),
-                "Suma estymacji zadań (h)": sum(float(t["estimated_hours"]) for t in tasks),
+                "Projekt": project["name"],
+                "Klient": client_names.get(project["client_id"], "–"),
+                "Status": label(PROJECT_STATUS_LABELS, project["status"]),
+                "Termin": project["deadline"],
+                "Dni do terminu": days_left,
+                "Zadania zrobione": f"{done_tasks} / {len(tasks)}",
+                "Estymacja projektu (h)": number_or_zero(project["estimated_hours"]),
+                "Suma estymacji zadań (h)": task_hours,
             }
         )
     st.dataframe(rows, hide_index=True, width="stretch")
     todo_backend("Czas pracy")
-else:
-    st.info("Brak otwartych projektów.")
 
+# Tabela moich zadań
 st.subheader("Moje zadania")
-if my_tasks:
-    st.dataframe(
-        [
-            {
-                "Zadanie": f"#{t['task_id']} {t['title']}",
-                "Projekt": project_names[t["project_id"]],
-                "Status": label(TASK_STATUS_LABELS, t["status"]),
-                "Termin": t["deadline"],
-                "Estymacja (h)": float(t["estimated_hours"]),
-            }
-            for t in sorted(my_tasks, key=lambda t: t["deadline"])
-        ],
-        hide_index=True,
-        width="stretch",
-    )
-else:
+if len(my_tasks) == 0:
     st.caption("Nie masz otwartych zadań.")
+else:
+    rows = []
+    for task in sorted(my_tasks, key=deadline_of):
+        rows.append(
+            {
+                "Zadanie": f"#{task['task_id']} {task['title']}",
+                "Projekt": project_names[task["project_id"]],
+                "Status": label(TASK_STATUS_LABELS, task["status"]),
+                "Termin": task["deadline"],
+                "Estymacja (h)": number_or_zero(task["estimated_hours"]),
+            }
+        )
+    st.dataframe(rows, hide_index=True, width="stretch")

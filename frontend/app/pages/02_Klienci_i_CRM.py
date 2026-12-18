@@ -1,12 +1,13 @@
 import streamlit as st
-
 from components.auth_guard import require_login, require_roles
 from components.ui import (
     CLIENT_STATUS_LABELS,
     INTERACTION_TYPE_LABELS,
+    filter_selectbox,
     label,
     page_header,
     save,
+    save_changes,
     show_flash,
     stop_on_api_error,
 )
@@ -15,7 +16,7 @@ from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
 
 user = require_login()
-require_roles(user, (ROLE_ADMIN, ROLE_PM), "Klienci i CRM są dostępni dla kadry zarządzającej.")
+require_roles(user, [ROLE_ADMIN, ROLE_PM], "Klienci i CRM są dostępni dla kadry zarządzającej.")
 page_header("Klienci i CRM", "Kartoteka klientów i historia kontaktów")
 show_flash()
 
@@ -25,150 +26,141 @@ try:
 except ApiError as error:
     stop_on_api_error(error)
 
-client_names = {c["client_id"]: c["company_name"] for c in clients}
-employee_names = {e["employee_id"]: reference.person_name(e) for e in employees}
-
+client_names = reference.names_by_id(clients, "client_id", "company_name")
+employee_names = reference.employee_names(employees)
+client_statuses = list(CLIENT_STATUS_LABELS)
+interaction_types = list(INTERACTION_TYPE_LABELS)
 
 tab_clients, tab_interactions = st.tabs(["Klienci", "Interakcje"])
 
+# Zakładka: Klienci
 with tab_clients:
-    col_status, col_search = st.columns(2)
-    status = col_status.selectbox(
-        "Status",
-        [None, *CLIENT_STATUS_LABELS],
-        format_func=lambda s: "Wszystkie" if s is None else CLIENT_STATUS_LABELS[s],
-    )
-    search = col_search.text_input("Szukaj (firma, osoba, e-mail)").strip().lower()
+    column_status, column_search = st.columns(2)
+    status = filter_selectbox(column_status, "Status", CLIENT_STATUS_LABELS, "Wszystkie")
+    search = column_search.text_input("Szukaj (firma, osoba, e-mail)").strip().lower()
 
-    shown = [
-        c
-        for c in clients
-        if (status is None or c["status"] == status)
-        and search in f"{c['company_name']} {c['contact_person']} {c['contact_email']}".lower()
-    ]
-    if shown:
-        st.dataframe(
-            [
-                {
-                    "ID": c["client_id"],
-                    "Firma": c["company_name"],
-                    "Osoba kontaktowa": c["contact_person"],
-                    "E-mail": c["contact_email"],
-                    "Status": label(CLIENT_STATUS_LABELS, c["status"]),
-                }
-                for c in shown
-            ],
-            hide_index=True,
-            width="stretch",
+    rows = []
+    for client in clients:
+        if status is not None and client["status"] != status:
+            continue
+        text = client["company_name"] + " " + client["contact_person"] + " "
+        text = text + client["contact_email"]
+        if search not in text.lower():
+            continue
+        rows.append(
+            {
+                "ID": client["client_id"],
+                "Firma": client["company_name"],
+                "Osoba kontaktowa": client["contact_person"],
+                "E-mail": client["contact_email"],
+                "Status": label(CLIENT_STATUS_LABELS, client["status"]),
+            }
         )
-    else:
+    if len(rows) == 0:
         st.caption("Brak klientów.")
+    else:
+        st.dataframe(rows, hide_index=True, width="stretch")
 
-    with st.expander("Dodaj klienta"), st.form("add_client", clear_on_submit=True):
-        company = st.text_input("Nazwa firmy")
-        person = st.text_input("Osoba kontaktowa")
-        email = st.text_input("E-mail kontaktowy")
-        new_status = st.selectbox(
-            "Status", list(CLIENT_STATUS_LABELS), format_func=CLIENT_STATUS_LABELS.get
-        )
-        if st.form_submit_button("Dodaj", type="primary"):
-            save(
-                "POST",
-                "/clients",
-                {
+    # Dodawanie klienta
+    with st.expander("Dodaj klienta"):
+        with st.form("add_client", clear_on_submit=True):
+            company = st.text_input("Nazwa firmy")
+            person = st.text_input("Osoba kontaktowa")
+            email = st.text_input("E-mail kontaktowy")
+            new_status = st.selectbox(
+                "Status", client_statuses, format_func=CLIENT_STATUS_LABELS.get
+            )
+            if st.form_submit_button("Dodaj", type="primary"):
+                new_client = {
                     "company_name": company,
                     "contact_person": person,
                     "contact_email": email,
                     "status": new_status,
-                },
-                f"Dodano klienta {company}.",
-            )
+                }
+                save("POST", "/clients", new_client, f"Dodano klienta {company}.")
 
-    if clients:
+    # Edycja klienta
+    if len(clients) > 0:
         with st.expander("Edytuj klienta"):
             client_id = st.selectbox("Klient", list(client_names), format_func=client_names.get)
-            client = next(c for c in clients if c["client_id"] == client_id)
-            # Klucz formularza zależy od klienta, żeby pola wypełniły się jego danymi.
+            client = reference.find_by_id(clients, "client_id", client_id)
+            # Nazwa formularza zawiera ID klienta, żeby pola wypełniły się jego danymi.
             with st.form(f"edit_client_{client_id}"):
-                edited = {
-                    "company_name": st.text_input("Nazwa firmy", client["company_name"]),
-                    "contact_person": st.text_input("Osoba kontaktowa", client["contact_person"]),
-                    "contact_email": st.text_input("E-mail kontaktowy", client["contact_email"]),
-                    "status": st.selectbox(
-                        "Status",
-                        list(CLIENT_STATUS_LABELS),
-                        index=list(CLIENT_STATUS_LABELS).index(client["status"]),
-                        format_func=CLIENT_STATUS_LABELS.get,
-                    ),
-                }
+                company = st.text_input("Nazwa firmy", client["company_name"])
+                person = st.text_input("Osoba kontaktowa", client["contact_person"])
+                email = st.text_input("E-mail kontaktowy", client["contact_email"])
+                new_status = st.selectbox(
+                    "Status",
+                    client_statuses,
+                    index=client_statuses.index(client["status"]),
+                    format_func=CLIENT_STATUS_LABELS.get,
+                )
                 if st.form_submit_button("Zapisz", type="primary"):
-                    changes = {k: v for k, v in edited.items() if v != client[k]}
-                    if changes:
-                        save("PATCH", f"/clients/{client_id}", changes, "Zapisano zmiany.")
-                    else:
-                        st.info("Nie zmieniono żadnego pola.")
+                    edited = {
+                        "company_name": company,
+                        "contact_person": person,
+                        "contact_email": email,
+                        "status": new_status,
+                    }
+                    save_changes(f"/clients/{client_id}", client, edited, "Zapisano zmiany.")
 
+# Zakładka: Interakcje
 with tab_interactions:
-    col_client, col_type = st.columns(2)
-    filter_client = col_client.selectbox(
-        "Klient",
-        [None, *client_names],
-        format_func=lambda c: "Wszyscy" if c is None else client_names[c],
-    )
-    filter_type = col_type.selectbox(
-        "Typ",
-        [None, *INTERACTION_TYPE_LABELS],
-        format_func=lambda t: "Wszystkie" if t is None else INTERACTION_TYPE_LABELS[t],
-    )
+    column_client, column_type = st.columns(2)
+    filter_client = filter_selectbox(column_client, "Klient", client_names, "Wszyscy")
+    filter_type = filter_selectbox(column_type, "Typ", INTERACTION_TYPE_LABELS, "Wszystkie")
 
     try:
-        interactions = api_client.get_all(
-            "/client-interactions",
-            {"client_id": filter_client, "interaction_type": filter_type},
-        )
+        # Te filtry obsługuje backend – przekazujemy je w zapytaniu.
+        filters = {"client_id": filter_client, "interaction_type": filter_type}
+        interactions = api_client.get_all("/client-interactions", filters)
     except ApiError as error:
         stop_on_api_error(error)
 
-    if interactions:
-        st.dataframe(
-            [
-                {
-                    "Data": i["interaction_date"][:16].replace("T", " "),
-                    "Typ": label(INTERACTION_TYPE_LABELS, i["interaction_type"]),
-                    "Klienci": ", ".join(c["company_name"] for c in i["clients"]),
-                    "Uczestnicy": ", ".join(reference.person_name(p) for p in i["participants"]),
-                    "Dodał": reference.person_name(i["created_by"]),
-                    "Notatka": i["notes"],
-                }
-                for i in interactions
-            ],
-            hide_index=True,
-            width="stretch",
-        )
-    else:
-        st.caption("Brak interakcji.")
+    rows = []
+    for interaction in interactions:
+        client_list = []
+        for interaction_client in interaction["clients"]:
+            client_list.append(interaction_client["company_name"])
+        participant_list = []
+        for participant in interaction["participants"]:
+            participant_list.append(reference.person_name(participant))
 
-    with st.expander("Dodaj interakcję"), st.form("add_interaction", clear_on_submit=True):
-        interaction_type = st.selectbox(
-            "Typ", list(INTERACTION_TYPE_LABELS), format_func=INTERACTION_TYPE_LABELS.get
+        interaction_date = interaction["interaction_date"][:16].replace("T", " ")
+        rows.append(
+            {
+                "Data": interaction_date,
+                "Typ": label(INTERACTION_TYPE_LABELS, interaction["interaction_type"]),
+                "Klienci": ", ".join(client_list),
+                "Uczestnicy": ", ".join(participant_list),
+                "Dodał": reference.person_name(interaction["created_by"]),
+                "Notatka": interaction["notes"],
+            }
         )
-        client_ids = st.multiselect("Klienci", list(client_names), format_func=client_names.get)
-        participant_ids = st.multiselect(
-            "Uczestnicy", list(employee_names), format_func=employee_names.get
-        )
-        notes = st.text_area("Notatka")
-        if st.form_submit_button("Dodaj", type="primary"):
-            if not client_ids:
-                st.error("Wybierz co najmniej jednego klienta.")
-            else:
-                save(
-                    "POST",
-                    "/client-interactions",
-                    {
+    if len(rows) == 0:
+        st.caption("Brak interakcji.")
+    else:
+        st.dataframe(rows, hide_index=True, width="stretch")
+
+    # Dodawanie interakcji
+    with st.expander("Dodaj interakcję"):
+        with st.form("add_interaction", clear_on_submit=True):
+            interaction_type = st.selectbox(
+                "Typ", interaction_types, format_func=INTERACTION_TYPE_LABELS.get
+            )
+            client_ids = st.multiselect("Klienci", list(client_names), format_func=client_names.get)
+            participant_ids = st.multiselect(
+                "Uczestnicy", list(employee_names), format_func=employee_names.get
+            )
+            notes = st.text_area("Notatka")
+            if st.form_submit_button("Dodaj", type="primary"):
+                if len(client_ids) == 0:
+                    st.error("Wybierz co najmniej jednego klienta.")
+                else:
+                    new_interaction = {
                         "interaction_type": interaction_type,
                         "notes": notes,
                         "client_ids": client_ids,
                         "participant_employee_ids": participant_ids,
-                    },
-                    "Dodano interakcję.",
-                )
+                    }
+                    save("POST", "/client-interactions", new_interaction, "Dodano interakcję.")

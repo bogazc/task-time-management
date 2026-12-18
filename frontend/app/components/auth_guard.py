@@ -1,24 +1,21 @@
-from collections.abc import Iterable
-
 import streamlit as st
-
 from components.ui import SYSTEM_ROLE_LABELS
-from services.session import CurrentUser, current_user
+from services.session import current_user
 
-
-def require_login() -> CurrentUser:
+def require_login():
+    """Zwraca zalogowanego użytkownika; jeśli nikt nie jest zalogowany, zatrzymuje stronę."""
     user = current_user()
     if user is None:
         st.warning("Zaloguj się, aby uzyskać dostęp.")
         st.stop()
     return user
 
-
-def require_roles(user: CurrentUser, allowed: Iterable[str], reason: str) -> None:
-    """Zatrzymuje widok, jeśli rola użytkownika nie ma dostępu do jego danych w API."""
-    allowed = list(allowed)
-    if user.role in allowed:
+def require_roles(user, allowed_roles, reason):
+    """Zatrzymuje stronę, jeśli rola użytkownika nie ma dostępu do jej danych w API."""
+    if user.role in allowed_roles:
         return
-    roles = ", ".join(SYSTEM_ROLE_LABELS.get(role, role) for role in allowed)
-    st.info(f"{reason}\n\nWymagana rola: {roles}.", icon=":material/lock:")
+    role_names = []
+    for role in allowed_roles:
+        role_names.append(SYSTEM_ROLE_LABELS[role])
+    st.info(reason + "\n\nWymagana rola: " + ", ".join(role_names) + ".", icon=":material/lock:")
     st.stop()
