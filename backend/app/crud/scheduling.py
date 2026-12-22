@@ -92,22 +92,41 @@ async def has_overlapping_scheduled_meeting(
     starts_at: datetime,
     ends_at: datetime,
 ) -> bool:
-    return (
-        await session.scalar(
-            select(ScheduledMeeting.meeting_id)
-            .join(
-                MeetingParticipant,
-                MeetingParticipant.meeting_id == ScheduledMeeting.meeting_id,
-            )
-            .where(
-                MeetingParticipant.employee_id == employee_id,
-                ScheduledMeeting.starts_at < ends_at,
-                ScheduledMeeting.ends_at > starts_at,
-            )
-            .limit(1)
-        )
-        is not None
+    return await has_overlapping_scheduled_meetings(
+        session,
+        {employee_id},
+        starts_at,
+        ends_at,
     )
+
+
+async def has_overlapping_scheduled_meetings(
+    session: AsyncSession,
+    employee_ids: set[int],
+    starts_at: datetime,
+    ends_at: datetime,
+    *,
+    exclude_meeting_id: int | None = None,
+) -> bool:
+    if not employee_ids:
+        return False
+    statement = (
+        select(ScheduledMeeting.meeting_id)
+        .join(
+            MeetingParticipant,
+            MeetingParticipant.meeting_id == ScheduledMeeting.meeting_id,
+        )
+        .where(
+            MeetingParticipant.employee_id.in_(employee_ids),
+            ScheduledMeeting.starts_at < ends_at,
+            ScheduledMeeting.ends_at > starts_at,
+        )
+    )
+    if exclude_meeting_id is not None:
+        statement = statement.where(
+            ScheduledMeeting.meeting_id != exclude_meeting_id
+        )
+    return await session.scalar(statement.limit(1)) is not None
 
 
 async def has_overlapping_task_schedule_blocks(

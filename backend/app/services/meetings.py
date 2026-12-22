@@ -109,6 +109,15 @@ async def create_scheduled_meeting(
         raise MeetingConflictError(
             "One or more participants have a task scheduled during this time"
         )
+    if await scheduling_crud.has_overlapping_scheduled_meetings(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+    ):
+        raise MeetingConflictError(
+            "One or more participants have a meeting scheduled during this time"
+        )
 
     meeting = meeting_crud.create_scheduled_meeting(
         session,
@@ -179,6 +188,16 @@ async def update_scheduled_meeting(
     ):
         raise MeetingConflictError(
             "One or more participants have a task scheduled during this time"
+        )
+    if await scheduling_crud.has_overlapping_scheduled_meetings(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+        exclude_meeting_id=meeting_id,
+    ):
+        raise MeetingConflictError(
+            "One or more participants have a meeting scheduled during this time"
         )
 
     meeting_crud.update_scheduled_meeting(
