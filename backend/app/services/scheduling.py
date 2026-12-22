@@ -87,6 +87,10 @@ async def create_task_schedule_block(
     ends_at = _as_utc(payload.ends_at)
     _validate_task_date_range(task, starts_at, ends_at)
 
+    await scheduling_crud.lock_employees_for_schedule(
+        session,
+        {payload.employee_id},
+    )
     assignment = await scheduling_crud.get_active_task_assignment(
         session,
         task_id,
@@ -95,6 +99,16 @@ async def create_task_schedule_block(
     if assignment is None:
         raise SchedulingValidationError(
             "Employee must be active and assigned to this task"
+        )
+
+    if await scheduling_crud.has_overlapping_task_schedule_block(
+        session,
+        payload.employee_id,
+        starts_at,
+        ends_at,
+    ):
+        raise SchedulingConflictError(
+            "Employee already has a task scheduled during this time"
         )
 
     block = scheduling_crud.create_task_schedule_block(
@@ -131,6 +145,10 @@ async def update_task_schedule_block(
     if block is None:
         raise SchedulingNotFoundError("Task schedule block not found")
     task = await _get_task(session, block.task_id, for_update=True)
+    await scheduling_crud.lock_employees_for_schedule(
+        session,
+        {block.employee_id},
+    )
 
     starts_at = _as_utc(
         payload.starts_at if payload.starts_at is not None else block.starts_at
@@ -150,6 +168,17 @@ async def update_task_schedule_block(
     if assignment is None:
         raise SchedulingConflictError(
             "Employee is no longer active or assigned to this task"
+        )
+
+    if await scheduling_crud.has_overlapping_task_schedule_block(
+        session,
+        block.employee_id,
+        starts_at,
+        ends_at,
+        exclude_schedule_block_id=block.schedule_block_id,
+    ):
+        raise SchedulingConflictError(
+            "Employee already has a task scheduled during this time"
         )
 
     scheduling_crud.update_task_schedule_block(

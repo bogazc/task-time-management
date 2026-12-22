@@ -4,8 +4,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.employees import Employee
-from app.models.projects import ProjectMember
 from app.models.tasks import Task, TaskAssignment, TaskScheduleBlock
+
+
+async def lock_employees_for_schedule(
+    session: AsyncSession,
+    employee_ids: set[int],
+) -> None:
+    if not employee_ids:
+        return
+    result = await session.scalars(
+        select(Employee.employee_id)
+        .where(Employee.employee_id.in_(employee_ids))
+        .order_by(Employee.employee_id)
+        .with_for_update()
+    )
+    list(result)
 
 
 async def get_task_for_scheduling(
@@ -49,6 +63,26 @@ async def list_task_schedule_blocks(
         .order_by(TaskScheduleBlock.starts_at, TaskScheduleBlock.schedule_block_id)
     )
     return list(result)
+
+
+async def has_overlapping_task_schedule_block(
+    session: AsyncSession,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+    *,
+    exclude_schedule_block_id: int | None = None,
+) -> bool:
+    statement = select(TaskScheduleBlock.schedule_block_id).where(
+        TaskScheduleBlock.employee_id == employee_id,
+        TaskScheduleBlock.starts_at < ends_at,
+        TaskScheduleBlock.ends_at > starts_at,
+    )
+    if exclude_schedule_block_id is not None:
+        statement = statement.where(
+            TaskScheduleBlock.schedule_block_id != exclude_schedule_block_id
+        )
+    return await session.scalar(statement.limit(1)) is not None
 
 
 async def get_task_schedule_block_for_update(
