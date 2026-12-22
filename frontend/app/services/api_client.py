@@ -78,6 +78,47 @@ DETAIL_TRANSLATIONS = {
     "The last active administrator cannot be deactivated": (
         "Nie można dezaktywować ostatniego aktywnego administratora."
     ),
+    "String should have at least 1 character": "Pole nie może być puste.",
+    "Task title must not be empty": "Pole nie może być puste.",
+    "Task not found": "Nie znaleziono zadania.",
+    "Parent task not found": "Nie znaleziono zadania głównego.",
+    "Task start date must not be after its deadline": (
+        "Data rozpoczęcia nie może być późniejsza niż termin."
+    ),
+    "Task cannot start before its project": "Zadanie nie może zacząć się przed projektem.",
+    "Task deadline cannot be after its project deadline": (
+        "Termin zadania nie może być późniejszy niż termin projektu."
+    ),
+    "All assigned employees must be active members of the project": (
+        "Wykonawcą może być tylko aktywny członek zespołu projektu."
+    ),
+    "Task dates cannot exclude existing subtasks": (
+        "Daty zadania muszą obejmować wszystkie jego podzadania."
+    ),
+    "Task estimate cannot be lower than the sum of its direct subtasks": (
+        "Estymacja zadania nie może być mniejsza niż suma jego podzadań."
+    ),
+    "Task cannot be completed while it has unfinished subtasks": (
+        "Nie można zakończyć zadania, które ma niezakończone podzadania."
+    ),
+    "Tasks with logged work cannot be deleted": (
+        "Nie można usunąć zadania z zapisanym czasem pracy."
+    ),
+    "Tasks with subtasks cannot be deleted": "Nie można usunąć zadania, które ma podzadania.",
+    "Subtasks cannot have their own subtasks": "Podzadanie nie może mieć własnych podzadań.",
+    "A task cannot have more than 10 subtasks": "Zadanie może mieć najwyżej 10 podzadań.",
+    "Subtask dates must be within its parent task dates": (
+        "Daty podzadania muszą mieścić się w datach zadania głównego."
+    ),
+    "Subtask estimate cannot exceed its parent task estimate": (
+        "Estymacja podzadania nie może być większa niż estymacja zadania głównego."
+    ),
+    "Direct subtask estimates cannot exceed the parent task estimate": (
+        "Suma godzin podzadań nie może być większa niż estymacja zadania głównego."
+    ),
+    "A completed parent task cannot have an unfinished subtask": (
+        "Zakończone zadanie nie może mieć niezakończonych podzadań."
+    ),
 }
 
 # Nazwy pól używane w komunikatach o błędach walidacji.
@@ -112,6 +153,8 @@ FIELD_LABELS = {
     "project_role": "Rola w projekcie",
     "allocation_percentage": "Alokacja (%)",
     "architect_notes": "Notatki architekta",
+    "title": "Tytuł",
+    "employee_ids": "Wykonawcy",
 }
 
 class ApiError(Exception):
@@ -249,7 +292,7 @@ def request(method, path, json=None, params=None):
     if response.is_error:
         raise ApiError(response.status_code, error_message(response))
     if response.status_code == 204 or not response.content:
-        return None  # odpowiedź bez treści, np. po usunięciu
+        return None  
     return response.json()
 
 def get(path):

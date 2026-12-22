@@ -95,6 +95,13 @@ PAGES = [
     },
     {
         "section": "Moduły",
+        "file": "pages/04_Backlog_i_Zadania.py",
+        "title": "Backlog i Zadania",
+        "icon": ":material/checklist:",
+        "roles": MANAGERS,
+    },
+    {
+        "section": "Moduły",
         "file": "pages/06_Technologie_i_Kadry.py",
         "title": "Technologie i Kadry",
         "icon": ":material/badge:",

@@ -31,8 +31,8 @@ if user.role != ROLE_ADMIN and user.role != ROLE_PM:
 # Pobranie danych z API
 try:
     clients = reference.clients()
-    projects = []  # tylko projekty, które nie są zakończone
-    tasks_by_project = {}  # {ID projektu: lista jego zadań}
+    projects = []  
+    tasks_by_project = {}  
     for project in reference.projects():
         if project["status"] == "COMPLETED":
             continue
@@ -80,9 +80,13 @@ else:
     rows = []
     for project in sorted(projects, key=deadline_of):
         tasks = tasks_by_project[project["project_id"]]
+        main_tasks = 0
         done_tasks = 0
         task_hours = 0.0
         for task in tasks:
+            if task["parent_task_id"] is not None:
+                continue
+            main_tasks = main_tasks + 1
             if task["status"] == "DONE":
                 done_tasks = done_tasks + 1
             task_hours = task_hours + number_or_zero(task["estimated_hours"])
@@ -95,7 +99,7 @@ else:
                 "Status": label(PROJECT_STATUS_LABELS, project["status"]),
                 "Termin": project["deadline"],
                 "Dni do terminu": days_left,
-                "Zadania zrobione": f"{done_tasks} / {len(tasks)}",
+                "Zadania zrobione": f"{done_tasks} / {main_tasks}",
                 "Estymacja projektu (h)": number_or_zero(project["estimated_hours"]),
                 "Suma estymacji zadań (h)": task_hours,
             }
