@@ -10,6 +10,10 @@ from app.schemas.meetings import (
     ScheduledMeetingCreateRequest,
     ScheduledMeetingUpdateRequest,
 )
+from app.services.scheduling import (
+    MAX_DAILY_SCHEDULE_HOURS,
+    employees_exceed_daily_schedule_limit,
+)
 
 
 class MeetingServiceError(Exception):
@@ -118,6 +122,16 @@ async def create_scheduled_meeting(
         raise MeetingConflictError(
             "One or more participants have a meeting scheduled during this time"
         )
+    if await employees_exceed_daily_schedule_limit(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+    ):
+        raise MeetingConflictError(
+            "One or more participants would exceed "
+            f"{MAX_DAILY_SCHEDULE_HOURS} scheduled hours in a calendar day"
+        )
 
     meeting = meeting_crud.create_scheduled_meeting(
         session,
@@ -198,6 +212,17 @@ async def update_scheduled_meeting(
     ):
         raise MeetingConflictError(
             "One or more participants have a meeting scheduled during this time"
+        )
+    if await employees_exceed_daily_schedule_limit(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+        exclude_meeting_id=meeting_id,
+    ):
+        raise MeetingConflictError(
+            "One or more participants would exceed "
+            f"{MAX_DAILY_SCHEDULE_HOURS} scheduled hours in a calendar day"
         )
 
     meeting_crud.update_scheduled_meeting(

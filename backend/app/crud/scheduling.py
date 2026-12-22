@@ -151,6 +151,63 @@ async def has_overlapping_task_schedule_blocks(
     )
 
 
+async def list_employee_schedule_intervals(
+    session: AsyncSession,
+    employee_ids: set[int],
+    starts_at: datetime,
+    ends_at: datetime,
+    *,
+    exclude_schedule_block_id: int | None = None,
+    exclude_meeting_id: int | None = None,
+) -> dict[int, list[tuple[datetime, datetime]]]:
+    if not employee_ids:
+        return {}
+
+    intervals_by_employee = {employee_id: [] for employee_id in employee_ids}
+    task_statement = select(
+        TaskScheduleBlock.employee_id,
+        TaskScheduleBlock.starts_at,
+        TaskScheduleBlock.ends_at,
+    ).where(
+        TaskScheduleBlock.employee_id.in_(employee_ids),
+        TaskScheduleBlock.starts_at < ends_at,
+        TaskScheduleBlock.ends_at > starts_at,
+    )
+    if exclude_schedule_block_id is not None:
+        task_statement = task_statement.where(
+            TaskScheduleBlock.schedule_block_id != exclude_schedule_block_id
+        )
+    task_intervals = await session.execute(task_statement)
+    for employee_id, interval_start, interval_end in task_intervals:
+        intervals_by_employee[employee_id].append((interval_start, interval_end))
+
+    meeting_statement = (
+        select(
+            MeetingParticipant.employee_id,
+            ScheduledMeeting.starts_at,
+            ScheduledMeeting.ends_at,
+        )
+        .join(
+            ScheduledMeeting,
+            ScheduledMeeting.meeting_id == MeetingParticipant.meeting_id,
+        )
+        .where(
+            MeetingParticipant.employee_id.in_(employee_ids),
+            ScheduledMeeting.starts_at < ends_at,
+            ScheduledMeeting.ends_at > starts_at,
+        )
+    )
+    if exclude_meeting_id is not None:
+        meeting_statement = meeting_statement.where(
+            ScheduledMeeting.meeting_id != exclude_meeting_id
+        )
+    meeting_intervals = await session.execute(meeting_statement)
+    for employee_id, interval_start, interval_end in meeting_intervals:
+        intervals_by_employee[employee_id].append((interval_start, interval_end))
+
+    return intervals_by_employee
+
+
 async def get_task_schedule_block_for_update(
     session: AsyncSession,
     schedule_block_id: int,
