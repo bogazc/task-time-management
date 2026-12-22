@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import projects as project_crud
 from app.crud import scheduling as scheduling_crud
+from app.crud import subtasks as subtask_crud
 from app.crud import tasks as task_crud
 from app.models.projects import Project
 from app.models.tasks import Task
@@ -34,7 +36,7 @@ class TaskConflictError(TaskServiceError):
     pass
 
 
-def _validate_task_dates(
+def validate_task_dates(
     project: Project,
     start_date: date,
     deadline: date,
@@ -49,7 +51,28 @@ def _validate_task_dates(
         )
 
 
-async def _validate_project_employees(
+def validate_subtask_against_parent(
+    parent: Task,
+    start_date: date,
+    deadline: date,
+    estimated_hours: Decimal,
+    status: str,
+) -> None:
+    if start_date < parent.start_date or deadline > parent.deadline:
+        raise TaskValidationError(
+            "Subtask dates must be within its parent task dates"
+        )
+    if estimated_hours > parent.estimated_hours:
+        raise TaskValidationError(
+            "Subtask estimate cannot exceed its parent task estimate"
+        )
+    if parent.status == "DONE" and status != "DONE":
+        raise TaskConflictError(
+            "A completed parent task cannot have an unfinished subtask"
+        )
+
+
+async def validate_project_employees(
     session: AsyncSession,
     project_id: int,
     employee_ids: list[int],
@@ -75,17 +98,8 @@ async def create_task(
     project = await project_crud.get_project(session, project_id)
     if project is None:
         raise TaskProjectNotFoundError("Project not found")
-    if parent_task_id is not None:
-        parent = await task_crud.get_task(session, parent_task_id)
-        if parent is None:
-            raise TaskNotFoundError("Parent task not found")
-        if parent.project_id != project_id:
-            raise TaskValidationError(
-                "Subtask and parent must belong to the same project"
-            )
-
-    _validate_task_dates(project, payload.start_date, payload.deadline)
-    await _validate_project_employees(session, project_id, payload.employee_ids)
+    validate_task_dates(project, payload.start_date, payload.deadline)
+    await validate_project_employees(session, project_id, payload.employee_ids)
 
     task = task_crud.create_task(
         session,
@@ -115,22 +129,6 @@ async def create_task(
     return task, sorted(payload.employee_ids)
 
 
-async def create_subtask(
-    session: AsyncSession,
-    parent_task_id: int,
-    payload: TaskCreateRequest,
-) -> tuple[Task, list[int]]:
-    parent = await task_crud.get_task_for_update(session, parent_task_id)
-    if parent is None:
-        raise TaskNotFoundError("Parent task not found")
-    return await create_task(
-        session,
-        parent.project_id,
-        payload,
-        parent_task_id=parent_task_id,
-    )
-
-
 async def list_project_tasks(
     session: AsyncSession,
     project_id: int,
@@ -154,32 +152,6 @@ async def list_project_tasks(
     return [
         (task, employees_by_task.get(task.task_id, []))
         for task in tasks
-    ]
-
-
-async def list_subtasks(
-    session: AsyncSession,
-    parent_task_id: int,
-    *,
-    limit: int,
-    offset: int,
-) -> list[tuple[Task, list[int]]]:
-    if await task_crud.get_task(session, parent_task_id) is None:
-        raise TaskNotFoundError("Parent task not found")
-
-    subtasks = await task_crud.list_task_subtasks(
-        session,
-        parent_task_id,
-        limit=limit,
-        offset=offset,
-    )
-    employees_by_task = await task_crud.list_task_employee_ids(
-        session,
-        {task.task_id for task in subtasks},
-    )
-    return [
-        (task, employees_by_task.get(task.task_id, []))
-        for task in subtasks
     ]
 
 
@@ -215,10 +187,18 @@ async def update_task(
     project = await project_crud.get_project(session, task.project_id)
     if project is None:
         raise TaskProjectNotFoundError("Project not found")
+    parent = None
+    if task.parent_task_id is not None:
+        parent = await task_crud.get_task_for_update(
+            session,
+            task.parent_task_id,
+        )
+        if parent is None:
+            raise TaskConflictError("Parent task no longer exists")
 
     employee_ids = changes.pop("employee_ids", None)
     if employee_ids is not None:
-        await _validate_project_employees(session, task.project_id, employee_ids)
+        await validate_project_employees(session, task.project_id, employee_ids)
         current_employee_ids = (
             await task_crud.list_task_employee_ids(session, {task_id})
         ).get(task_id, [])
@@ -238,7 +218,59 @@ async def update_task(
     effective_deadline = (
         payload.deadline if payload.deadline is not None else task.deadline
     )
-    _validate_task_dates(project, effective_start_date, effective_deadline)
+    effective_estimated_hours = (
+        payload.estimated_hours
+        if payload.estimated_hours is not None
+        else task.estimated_hours
+    )
+    effective_status = payload.status if payload.status is not None else task.status
+    validate_task_dates(project, effective_start_date, effective_deadline)
+    if parent is not None:
+        validate_subtask_against_parent(
+            parent,
+            effective_start_date,
+            effective_deadline,
+            effective_estimated_hours,
+            effective_status,
+        )
+        parent_subtask_estimate = (
+            await subtask_crud.get_task_subtask_estimated_hours(
+                session,
+                parent.task_id,
+            )
+        )
+        if (
+            parent_subtask_estimate
+            - task.estimated_hours
+            + effective_estimated_hours
+            > parent.estimated_hours
+        ):
+            raise TaskValidationError(
+                "Direct subtask estimates cannot exceed the parent task estimate"
+            )
+
+    if await subtask_crud.task_has_subtask_outside_date_range(
+        session,
+        task_id,
+        effective_start_date,
+        effective_deadline,
+    ):
+        raise TaskConflictError("Task dates cannot exclude existing subtasks")
+    if (
+        await subtask_crud.get_task_subtask_estimated_hours(session, task_id)
+        > effective_estimated_hours
+    ):
+        raise TaskValidationError(
+            "Task estimate cannot be lower than the sum of its direct subtasks"
+        )
+    if effective_status == "DONE" and await subtask_crud.task_has_incomplete_subtasks(
+        session,
+        task_id,
+    ):
+        raise TaskConflictError(
+            "Task cannot be completed while it has unfinished subtasks"
+        )
+
     schedule_blocks = await scheduling_crud.list_task_schedule_blocks(
         session,
         task_id,
@@ -278,7 +310,7 @@ async def delete_task(session: AsyncSession, task_id: int) -> None:
         raise TaskNotFoundError("Task not found")
     if await task_crud.task_has_time_logs(session, task_id):
         raise TaskConflictError("Tasks with logged work cannot be deleted")
-    if await task_crud.task_has_child_tasks(session, task_id):
+    if await subtask_crud.task_has_child_tasks(session, task_id):
         raise TaskConflictError("Tasks with subtasks cannot be deleted")
 
     await session.delete(task)

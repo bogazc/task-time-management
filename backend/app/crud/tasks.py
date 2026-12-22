@@ -26,23 +26,6 @@ async def list_project_tasks(
     return list(result)
 
 
-async def list_task_subtasks(
-    session: AsyncSession,
-    parent_task_id: int,
-    *,
-    limit: int,
-    offset: int,
-) -> list[Task]:
-    result = await session.scalars(
-        select(Task)
-        .where(Task.parent_task_id == parent_task_id)
-        .order_by(Task.start_date, Task.deadline, Task.task_id)
-        .limit(limit)
-        .offset(offset)
-    )
-    return list(result)
-
-
 async def get_task(session: AsyncSession, task_id: int) -> Task | None:
     return await session.get(Task, task_id)
 
@@ -159,19 +142,6 @@ async def task_has_time_logs(
         await session.scalar(
             select(TimeLog.time_log_id)
             .where(TimeLog.task_id == task_id)
-            .limit(1)
-        )
-    )
-
-
-async def task_has_child_tasks(
-    session: AsyncSession,
-    task_id: int,
-) -> bool:
-    return bool(
-        await session.scalar(
-            select(Task.task_id)
-            .where(Task.parent_task_id == task_id)
             .limit(1)
         )
     )
