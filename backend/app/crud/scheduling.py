@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.employees import Employee
+from app.models.meetings import MeetingParticipant, ScheduledMeeting
 from app.models.tasks import Task, TaskAssignment, TaskScheduleBlock
 
 
@@ -83,6 +84,52 @@ async def has_overlapping_task_schedule_block(
             TaskScheduleBlock.schedule_block_id != exclude_schedule_block_id
         )
     return await session.scalar(statement.limit(1)) is not None
+
+
+async def has_overlapping_scheduled_meeting(
+    session: AsyncSession,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> bool:
+    return (
+        await session.scalar(
+            select(ScheduledMeeting.meeting_id)
+            .join(
+                MeetingParticipant,
+                MeetingParticipant.meeting_id == ScheduledMeeting.meeting_id,
+            )
+            .where(
+                MeetingParticipant.employee_id == employee_id,
+                ScheduledMeeting.starts_at < ends_at,
+                ScheduledMeeting.ends_at > starts_at,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+async def has_overlapping_task_schedule_blocks(
+    session: AsyncSession,
+    employee_ids: set[int],
+    starts_at: datetime,
+    ends_at: datetime,
+) -> bool:
+    if not employee_ids:
+        return False
+    return (
+        await session.scalar(
+            select(TaskScheduleBlock.schedule_block_id)
+            .where(
+                TaskScheduleBlock.employee_id.in_(employee_ids),
+                TaskScheduleBlock.starts_at < ends_at,
+                TaskScheduleBlock.ends_at > starts_at,
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 async def get_task_schedule_block_for_update(

@@ -110,6 +110,15 @@ async def create_task_schedule_block(
         raise SchedulingConflictError(
             "Employee already has a task scheduled during this time"
         )
+    if await scheduling_crud.has_overlapping_scheduled_meeting(
+        session,
+        payload.employee_id,
+        starts_at,
+        ends_at,
+    ):
+        raise SchedulingConflictError(
+            "Employee already has a meeting scheduled during this time"
+        )
 
     block = scheduling_crud.create_task_schedule_block(
         session,
@@ -179,6 +188,15 @@ async def update_task_schedule_block(
     ):
         raise SchedulingConflictError(
             "Employee already has a task scheduled during this time"
+        )
+    if await scheduling_crud.has_overlapping_scheduled_meeting(
+        session,
+        block.employee_id,
+        starts_at,
+        ends_at,
+    ):
+        raise SchedulingConflictError(
+            "Employee already has a meeting scheduled during this time"
         )
 
     scheduling_crud.update_task_schedule_block(

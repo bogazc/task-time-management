@@ -100,6 +100,15 @@ async def create_scheduled_meeting(
     ends_at = payload.ends_at.astimezone(timezone.utc)
     employee_ids = sorted(payload.employee_ids)
     await _lock_and_validate_participants(session, set(employee_ids))
+    if await scheduling_crud.has_overlapping_task_schedule_blocks(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+    ):
+        raise MeetingConflictError(
+            "One or more participants have a task scheduled during this time"
+        )
 
     meeting = meeting_crud.create_scheduled_meeting(
         session,
@@ -162,6 +171,15 @@ async def update_scheduled_meeting(
     )
     if starts_at >= ends_at:
         raise MeetingValidationError("Meeting start must be before its end")
+    if await scheduling_crud.has_overlapping_task_schedule_blocks(
+        session,
+        set(employee_ids),
+        starts_at,
+        ends_at,
+    ):
+        raise MeetingConflictError(
+            "One or more participants have a task scheduled during this time"
+        )
 
     meeting_crud.update_scheduled_meeting(
         meeting,
