@@ -26,6 +26,23 @@ async def list_project_tasks(
     return list(result)
 
 
+async def list_task_subtasks(
+    session: AsyncSession,
+    parent_task_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[Task]:
+    result = await session.scalars(
+        select(Task)
+        .where(Task.parent_task_id == parent_task_id)
+        .order_by(Task.start_date, Task.deadline, Task.task_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
+
+
 async def get_task(session: AsyncSession, task_id: int) -> Task | None:
     return await session.get(Task, task_id)
 
@@ -83,6 +100,7 @@ def create_task(
     session: AsyncSession,
     *,
     project_id: int,
+    parent_task_id: int | None = None,
     title: str,
     description: str | None,
     status: str,
@@ -92,6 +110,7 @@ def create_task(
 ) -> Task:
     task = Task(
         project_id=project_id,
+        parent_task_id=parent_task_id,
         title=title,
         description=description,
         status=status,

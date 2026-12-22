@@ -69,10 +69,20 @@ async def create_task(
     session: AsyncSession,
     project_id: int,
     payload: TaskCreateRequest,
+    *,
+    parent_task_id: int | None = None,
 ) -> tuple[Task, list[int]]:
     project = await project_crud.get_project(session, project_id)
     if project is None:
         raise TaskProjectNotFoundError("Project not found")
+    if parent_task_id is not None:
+        parent = await task_crud.get_task(session, parent_task_id)
+        if parent is None:
+            raise TaskNotFoundError("Parent task not found")
+        if parent.project_id != project_id:
+            raise TaskValidationError(
+                "Subtask and parent must belong to the same project"
+            )
 
     _validate_task_dates(project, payload.start_date, payload.deadline)
     await _validate_project_employees(session, project_id, payload.employee_ids)
@@ -80,6 +90,7 @@ async def create_task(
     task = task_crud.create_task(
         session,
         project_id=project_id,
+        parent_task_id=parent_task_id,
         title=payload.title,
         description=payload.description,
         status=payload.status,
@@ -102,6 +113,22 @@ async def create_task(
         ) from error
 
     return task, sorted(payload.employee_ids)
+
+
+async def create_subtask(
+    session: AsyncSession,
+    parent_task_id: int,
+    payload: TaskCreateRequest,
+) -> tuple[Task, list[int]]:
+    parent = await task_crud.get_task_for_update(session, parent_task_id)
+    if parent is None:
+        raise TaskNotFoundError("Parent task not found")
+    return await create_task(
+        session,
+        parent.project_id,
+        payload,
+        parent_task_id=parent_task_id,
+    )
 
 
 async def list_project_tasks(
@@ -127,6 +154,32 @@ async def list_project_tasks(
     return [
         (task, employees_by_task.get(task.task_id, []))
         for task in tasks
+    ]
+
+
+async def list_subtasks(
+    session: AsyncSession,
+    parent_task_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[tuple[Task, list[int]]]:
+    if await task_crud.get_task(session, parent_task_id) is None:
+        raise TaskNotFoundError("Parent task not found")
+
+    subtasks = await task_crud.list_task_subtasks(
+        session,
+        parent_task_id,
+        limit=limit,
+        offset=offset,
+    )
+    employees_by_task = await task_crud.list_task_employee_ids(
+        session,
+        {task.task_id for task in subtasks},
+    )
+    return [
+        (task, employees_by_task.get(task.task_id, []))
+        for task in subtasks
     ]
 
 

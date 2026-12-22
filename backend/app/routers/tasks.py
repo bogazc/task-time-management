@@ -24,6 +24,7 @@ def _task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
     return TaskResponse(
         task_id=task.task_id,
         project_id=task.project_id,
+        parent_task_id=task.parent_task_id,
         employee_ids=employee_ids,
         title=task.title,
         description=task.description,
@@ -75,6 +76,28 @@ async def create_task(
     return _task_response(task, employee_ids)
 
 
+@router.post(
+    "/tasks/{parent_task_id}/subtasks",
+    response_model=TaskResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_subtask(
+    payload: TaskCreateRequest,
+    parent_task_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    _: Employee = Depends(require_admin_or_pm),
+    session: AsyncSession = Depends(get_db),
+) -> TaskResponse:
+    try:
+        task, employee_ids = await task_service.create_subtask(
+            session,
+            parent_task_id,
+            payload,
+        )
+    except TaskServiceError as error:
+        raise _service_error_to_http(error) from error
+    return _task_response(task, employee_ids)
+
+
 @router.get(
     "/projects/{project_id}/tasks",
     response_model=list[TaskResponse],
@@ -96,6 +119,32 @@ async def list_project_tasks(
     except TaskServiceError as error:
         raise _service_error_to_http(error) from error
     return [_task_response(task, employee_ids) for task, employee_ids in tasks]
+
+
+@router.get(
+    "/tasks/{parent_task_id}/subtasks",
+    response_model=list[TaskResponse],
+)
+async def list_subtasks(
+    parent_task_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    _: Employee = Depends(require_admin_or_pm),
+    session: AsyncSession = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[TaskResponse]:
+    try:
+        subtasks = await task_service.list_subtasks(
+            session,
+            parent_task_id,
+            limit=limit,
+            offset=offset,
+        )
+    except TaskServiceError as error:
+        raise _service_error_to_http(error) from error
+    return [
+        _task_response(task, employee_ids)
+        for task, employee_ids in subtasks
+    ]
 
 
 @router.get("/tasks/{task_id}", response_model=TaskResponse)
