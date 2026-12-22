@@ -1,10 +1,9 @@
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
-    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -91,43 +90,6 @@ class TaskAssignment(Base):
     task_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     project_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     employee_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-
-
-class TaskScheduleBlock(Base):
-    __tablename__ = "task_schedule_blocks"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["task_id", "project_id", "employee_id"],
-            [
-                "task_assignments.task_id",
-                "task_assignments.project_id",
-                "task_assignments.employee_id",
-            ],
-            ondelete="CASCADE",
-            name="fk_task_schedule_blocks_assignment",
-        ),
-        CheckConstraint(
-            "starts_at < ends_at",
-            name="ck_task_schedule_blocks_start_before_end",
-        ),
-    )
-
-    schedule_block_id: Mapped[int] = mapped_column(
-        Integer,
-        Identity(always=True),
-        primary_key=True,
-    )
-    task_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    project_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    employee_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    starts_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-    )
-    ends_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-    )
 
 
 class TimeLog(Base):

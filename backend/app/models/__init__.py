@@ -4,7 +4,7 @@ from app.models.clients import Client, ClientInteraction
 from app.models.employees import Employee, EmployeeSkill, Technology
 from app.models.meetings import MeetingParticipant, ScheduledMeeting
 from app.models.projects import Project, ProjectMember, ProjectTechRecommendation
-from app.models.tasks import Task, TaskAssignment, TaskScheduleBlock, TimeLog
+from app.models.tasks import Task, TaskAssignment, TimeLog
 
 __all__ = [
     "Base",
@@ -20,7 +20,6 @@ __all__ = [
     "ScheduledMeeting",
     "Task",
     "TaskAssignment",
-    "TaskScheduleBlock",
     "Technology",
     "TimeLog",
 ]
