@@ -1,0 +1,130 @@
+from datetime import datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.employees import Employee
+from app.models.projects import ProjectMember
+from app.models.tasks import Task, TaskAssignment, TaskScheduleBlock
+
+
+async def get_task_for_scheduling(
+    session: AsyncSession,
+    task_id: int,
+    *,
+    for_update: bool = False,
+) -> Task | None:
+    statement = select(Task).where(Task.task_id == task_id)
+    if for_update:
+        statement = statement.with_for_update()
+    return await session.scalar(statement)
+
+
+async def get_active_task_assignment(
+    session: AsyncSession,
+    task_id: int,
+    employee_id: int,
+) -> TaskAssignment | None:
+    return await session.scalar(
+        select(TaskAssignment)
+        .join(
+            Employee,
+            Employee.employee_id == TaskAssignment.employee_id,
+        )
+        .where(
+            TaskAssignment.task_id == task_id,
+            TaskAssignment.employee_id == employee_id,
+            Employee.is_active.is_(True),
+        )
+    )
+
+
+async def list_task_schedule_blocks(
+    session: AsyncSession,
+    task_id: int,
+) -> list[TaskScheduleBlock]:
+    result = await session.scalars(
+        select(TaskScheduleBlock)
+        .where(TaskScheduleBlock.task_id == task_id)
+        .order_by(TaskScheduleBlock.starts_at, TaskScheduleBlock.schedule_block_id)
+    )
+    return list(result)
+
+
+async def get_task_schedule_block_for_update(
+    session: AsyncSession,
+    schedule_block_id: int,
+) -> TaskScheduleBlock | None:
+    return await session.scalar(
+        select(TaskScheduleBlock)
+        .where(TaskScheduleBlock.schedule_block_id == schedule_block_id)
+        .with_for_update()
+    )
+
+
+def create_task_schedule_block(
+    session: AsyncSession,
+    *,
+    task_id: int,
+    project_id: int,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> TaskScheduleBlock:
+    block = TaskScheduleBlock(
+        task_id=task_id,
+        project_id=project_id,
+        employee_id=employee_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+    )
+    session.add(block)
+    return block
+
+
+def update_task_schedule_block(
+    block: TaskScheduleBlock,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> None:
+    block.starts_at = starts_at
+    block.ends_at = ends_at
+
+
+async def has_schedule_blocks_for_task_employees(
+    session: AsyncSession,
+    task_id: int,
+    employee_ids: set[int],
+) -> bool:
+    if not employee_ids:
+        return False
+    return (
+        await session.scalar(
+            select(TaskScheduleBlock.schedule_block_id)
+            .where(
+                TaskScheduleBlock.task_id == task_id,
+                TaskScheduleBlock.employee_id.in_(employee_ids),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+async def employee_has_task_schedule_blocks(
+    session: AsyncSession,
+    project_id: int,
+    employee_id: int,
+) -> bool:
+    return (
+        await session.scalar(
+            select(TaskScheduleBlock.schedule_block_id)
+            .where(
+                TaskScheduleBlock.project_id == project_id,
+                TaskScheduleBlock.employee_id == employee_id,
+            )
+            .limit(1)
+        )
+        is not None
+    )

@@ -1,13 +1,17 @@
-from datetime import date
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import projects as project_crud
+from app.crud import scheduling as scheduling_crud
 from app.crud import tasks as task_crud
 from app.models.projects import Project
 from app.models.tasks import Task
 from app.schemas.tasks import TaskCreateRequest, TaskUpdateRequest
+
+CALENDAR_TIMEZONE = ZoneInfo("Europe/Warsaw")
 
 
 class TaskServiceError(Exception):
@@ -162,6 +166,18 @@ async def update_task(
     employee_ids = changes.pop("employee_ids", None)
     if employee_ids is not None:
         await _validate_project_employees(session, task.project_id, employee_ids)
+        current_employee_ids = (
+            await task_crud.list_task_employee_ids(session, {task_id})
+        ).get(task_id, [])
+        removed_employee_ids = set(current_employee_ids) - set(employee_ids)
+        if await scheduling_crud.has_schedule_blocks_for_task_employees(
+            session,
+            task_id,
+            removed_employee_ids,
+        ):
+            raise TaskConflictError(
+                "Remove an employee's scheduled blocks before unassigning them from the task"
+            )
 
     effective_start_date = (
         payload.start_date if payload.start_date is not None else task.start_date
@@ -170,6 +186,21 @@ async def update_task(
         payload.deadline if payload.deadline is not None else task.deadline
     )
     _validate_task_dates(project, effective_start_date, effective_deadline)
+    schedule_blocks = await scheduling_crud.list_task_schedule_blocks(
+        session,
+        task_id,
+    )
+    for block in schedule_blocks:
+        local_start_date = block.starts_at.astimezone(CALENDAR_TIMEZONE).date()
+        last_instant = block.ends_at - timedelta(microseconds=1)
+        local_end_date = last_instant.astimezone(CALENDAR_TIMEZONE).date()
+        if (
+            local_start_date < effective_start_date
+            or local_end_date > effective_deadline
+        ):
+            raise TaskConflictError(
+                "Task dates cannot exclude existing scheduled blocks"
+            )
 
     task_crud.update_task(task, changes)
     if employee_ids is not None:
