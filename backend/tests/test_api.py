@@ -322,6 +322,22 @@ def test_project_rejects_inactive_client_and_past_deadline(
 def test_project_allocation_cannot_exceed_100_percent(
     client: TestClient, admin_headers: dict[str, str]
 ):
+    emp = client.post(
+        "/auth/register",
+        json={
+            "email": "alloc_dev@tasktime.com",
+            "password": "AllocPassword123!",
+            "first_name": "Jan",
+            "last_name": "Alokacja",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "100.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert emp.status_code == 201
+    emp_id = emp.json()["employee_id"]
+
     c = client.post(
         "/clients",
         json={
@@ -367,7 +383,7 @@ def test_project_allocation_cannot_exceed_100_percent(
         client.post(
             f"/projects/{p1}/members",
             json={
-                "employee_id": 1,
+                "employee_id": emp_id,
                 "project_role": "TECH_LEAD",
                 "allocation_percentage": 60,
             },
@@ -376,11 +392,11 @@ def test_project_allocation_cannot_exceed_100_percent(
         == 201
     )
 
-    # 60% + 50% = 110% -> powinno rzucic 409
+
     over = client.post(
         f"/projects/{p2}/members",
         json={
-            "employee_id": 1,
+            "employee_id": emp_id,
             "project_role": "BACKEND_DEV",
             "allocation_percentage": 50,
         },
