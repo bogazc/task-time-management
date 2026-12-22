@@ -113,6 +113,7 @@ class TaskResponse(BaseModel):
 
     task_id: int
     project_id: int
+    parent_task_id: int | None
     employee_ids: list[int]
     title: str
     description: str | None

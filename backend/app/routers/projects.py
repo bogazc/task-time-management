@@ -25,7 +25,7 @@ from app.schemas.projects import (
     ProjectUpdateRequest,
 )
 from app.services import projects as project_service
-from app.services.projects import ProjectMemberHasUnfinishedTasksError
+from app.services.projects import ProjectMemberCannotBeRemovedError
 
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -440,7 +440,7 @@ async def remove_project_member(
             project_id,
             employee_id,
         )
-    except ProjectMemberHasUnfinishedTasksError as error:
+    except ProjectMemberCannotBeRemovedError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),

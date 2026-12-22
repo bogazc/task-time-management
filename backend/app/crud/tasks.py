@@ -83,6 +83,7 @@ def create_task(
     session: AsyncSession,
     *,
     project_id: int,
+    parent_task_id: int | None = None,
     title: str,
     description: str | None,
     status: str,
@@ -92,6 +93,7 @@ def create_task(
 ) -> Task:
     task = Task(
         project_id=project_id,
+        parent_task_id=parent_task_id,
         title=title,
         description=description,
         status=status,
@@ -140,19 +142,6 @@ async def task_has_time_logs(
         await session.scalar(
             select(TimeLog.time_log_id)
             .where(TimeLog.task_id == task_id)
-            .limit(1)
-        )
-    )
-
-
-async def task_has_child_tasks(
-    session: AsyncSession,
-    task_id: int,
-) -> bool:
-    return bool(
-        await session.scalar(
-            select(Task.task_id)
-            .where(Task.parent_task_id == task_id)
             .limit(1)
         )
     )
