@@ -35,6 +35,20 @@ async def get_task_for_scheduling(
     return await session.scalar(statement)
 
 
+async def employee_exists_for_scheduling(
+    session: AsyncSession,
+    employee_id: int,
+) -> bool:
+    return (
+        await session.scalar(
+            select(Employee.employee_id).where(
+                Employee.employee_id == employee_id
+            )
+        )
+        is not None
+    )
+
+
 async def get_active_task_assignment(
     session: AsyncSession,
     task_id: int,
@@ -62,6 +76,50 @@ async def list_task_schedule_blocks(
         select(TaskScheduleBlock)
         .where(TaskScheduleBlock.task_id == task_id)
         .order_by(TaskScheduleBlock.starts_at, TaskScheduleBlock.schedule_block_id)
+    )
+    return list(result)
+
+
+async def list_employee_task_schedule_entries(
+    session: AsyncSession,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> list[tuple[TaskScheduleBlock, str]]:
+    result = await session.execute(
+        select(TaskScheduleBlock, Task.title)
+        .join(Task, Task.task_id == TaskScheduleBlock.task_id)
+        .where(
+            TaskScheduleBlock.employee_id == employee_id,
+            TaskScheduleBlock.starts_at < ends_at,
+            TaskScheduleBlock.ends_at > starts_at,
+        )
+        .order_by(
+            TaskScheduleBlock.starts_at,
+            TaskScheduleBlock.schedule_block_id,
+        )
+    )
+    return [(block, title) for block, title in result]
+
+
+async def list_employee_meeting_schedule_entries(
+    session: AsyncSession,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> list[ScheduledMeeting]:
+    result = await session.scalars(
+        select(ScheduledMeeting)
+        .join(
+            MeetingParticipant,
+            MeetingParticipant.meeting_id == ScheduledMeeting.meeting_id,
+        )
+        .where(
+            MeetingParticipant.employee_id == employee_id,
+            ScheduledMeeting.starts_at < ends_at,
+            ScheduledMeeting.ends_at > starts_at,
+        )
+        .order_by(ScheduledMeeting.starts_at, ScheduledMeeting.meeting_id)
     )
     return list(result)
 

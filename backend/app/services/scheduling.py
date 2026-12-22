@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud import scheduling as scheduling_crud
+from app.models.meetings import ScheduledMeeting
 from app.models.tasks import Task, TaskScheduleBlock
 from app.schemas.scheduling import (
     TaskScheduleBlockCreateRequest,
@@ -146,6 +147,37 @@ async def list_task_schedule_blocks(
 ) -> list[TaskScheduleBlock]:
     await _get_task(session, task_id)
     return await scheduling_crud.list_task_schedule_blocks(session, task_id)
+
+
+async def list_employee_schedule(
+    session: AsyncSession,
+    employee_id: int,
+    starts_at: datetime,
+    ends_at: datetime,
+) -> tuple[list[tuple[TaskScheduleBlock, str]], list[ScheduledMeeting]]:
+    starts_at = _as_utc(starts_at)
+    ends_at = _as_utc(ends_at)
+    if starts_at >= ends_at:
+        raise SchedulingValidationError("Schedule start must be before its end")
+    if not await scheduling_crud.employee_exists_for_scheduling(
+        session,
+        employee_id,
+    ):
+        raise SchedulingNotFoundError("Employee not found")
+
+    task_entries = await scheduling_crud.list_employee_task_schedule_entries(
+        session,
+        employee_id,
+        starts_at,
+        ends_at,
+    )
+    meeting_entries = await scheduling_crud.list_employee_meeting_schedule_entries(
+        session,
+        employee_id,
+        starts_at,
+        ends_at,
+    )
+    return task_entries, meeting_entries
 
 
 async def create_task_schedule_block(

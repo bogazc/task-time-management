@@ -1,4 +1,12 @@
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated, Literal
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.schemas.base import RequestModel
@@ -42,3 +50,29 @@ class TaskScheduleBlockResponse(BaseModel):
     employee_id: int
     starts_at: AwareDatetime
     ends_at: AwareDatetime
+
+
+class EmployeeTaskScheduleEntryResponse(BaseModel):
+    entry_type: Literal["TASK"]
+    schedule_block_id: int
+    task_id: int
+    project_id: int
+    employee_id: int
+    title: str
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+class EmployeeMeetingScheduleEntryResponse(BaseModel):
+    entry_type: Literal["MEETING"]
+    meeting_id: int
+    employee_id: int
+    title: str
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+
+EmployeeScheduleEntryResponse = Annotated[
+    EmployeeTaskScheduleEntryResponse | EmployeeMeetingScheduleEntryResponse,
+    Field(discriminator="entry_type"),
+]
