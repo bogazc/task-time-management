@@ -151,6 +151,29 @@ async def list_project_tasks(
     ]
 
 
+async def list_employee_assigned_tasks(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[tuple[Task, list[int]]]:
+    tasks = await task_crud.list_employee_assigned_tasks(
+        session,
+        employee_id,
+        limit=limit,
+        offset=offset,
+    )
+    employees_by_task = await task_crud.list_task_employee_ids(
+        session,
+        {task.task_id for task in tasks},
+    )
+    return [
+        (task, employees_by_task.get(task.task_id, []))
+        for task in tasks
+    ]
+
+
 async def get_task(
     session: AsyncSession,
     task_id: int,

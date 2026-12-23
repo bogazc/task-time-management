@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.db.database import get_db
 from app.models.employees import Employee
-from app.routers.auth import require_admin_or_pm
+from app.routers.auth import require_admin_or_pm, require_worker
 from app.routers.task_helpers import service_error_to_http, task_response
 from app.schemas.tasks import TaskCreateRequest, TaskResponse, TaskUpdateRequest
 from app.services import tasks as task_service
@@ -12,6 +12,22 @@ from app.services.tasks import TaskServiceError
 
 
 router = APIRouter(tags=["tasks"])
+
+
+@router.get("/me/tasks", response_model=list[TaskResponse])
+async def list_my_tasks(
+    employee: Employee = Depends(require_worker),
+    session: AsyncSession = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[TaskResponse]:
+    tasks = await task_service.list_employee_assigned_tasks(
+        session,
+        employee.employee_id,
+        limit=limit,
+        offset=offset,
+    )
+    return [task_response(task, employee_ids) for task, employee_ids in tasks]
 
 
 @router.post(

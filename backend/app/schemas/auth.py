@@ -126,6 +126,15 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class CurrentEmployeeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    employee_id: int
+    first_name: str
+    last_name: str
+    system_role: SystemRole
+
+
 TechnologyCategory = Literal[
     "BACKEND",
     "FRONTEND",

@@ -26,6 +26,28 @@ async def list_project_tasks(
     return list(result)
 
 
+async def list_employee_assigned_tasks(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[Task]:
+    result = await session.scalars(
+        select(Task)
+        .join(
+            TaskAssignment,
+            (TaskAssignment.task_id == Task.task_id)
+            & (TaskAssignment.project_id == Task.project_id),
+        )
+        .where(TaskAssignment.employee_id == employee_id)
+        .order_by(Task.start_date, Task.deadline, Task.task_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
+
+
 async def get_task(session: AsyncSession, task_id: int) -> Task | None:
     return await session.get(Task, task_id)
 

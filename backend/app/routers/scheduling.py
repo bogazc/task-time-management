@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.db.database import get_db
 from app.models.employees import Employee
-from app.routers.auth import require_admin_or_pm
+from app.routers.auth import WORKER_ROLES, get_current_employee
 from app.schemas.scheduling import (
     EmployeeMeetingScheduleEntryResponse,
     EmployeeScheduleEntryResponse,
@@ -45,9 +45,23 @@ async def list_employee_schedule(
     employee_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     starts_at: AwareDatetime = Query(alias="from"),
     ends_at: AwareDatetime = Query(alias="to"),
-    _: Employee = Depends(require_admin_or_pm),
+    employee: Employee = Depends(get_current_employee),
     session: AsyncSession = Depends(get_db),
 ) -> list[EmployeeScheduleEntryResponse]:
+    if employee.system_role not in WORKER_ROLES | {"ADMIN", "PM"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Employee schedule access is not permitted",
+        )
+    if (
+        employee.system_role in WORKER_ROLES
+        and employee.employee_id != employee_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Employees can only access their own schedule",
+        )
+
     try:
         task_entries, meeting_entries = await scheduling_service.list_employee_schedule(
             session,
