@@ -20,12 +20,49 @@ def deadline_of(item):
     """Termin projektu lub zadania – używany do sortowania po terminie."""
     return item["deadline"]
 
+def show_worker_dashboard():
+    month_start = today.replace(day=1)
+    try:
+        my_tasks = api_client.get_all("/me/tasks")
+        free_tasks = api_client.get_all("/me/tasks/available")
+        report = api_client.get(f"/reports/me?from={month_start}&to={today}")
+    except ApiError as error:
+        stop_on_api_error(error)
+
+    open_tasks = []
+    for task in my_tasks:
+        if task["status"] != "DONE":
+            open_tasks.append(task)
+
+    column1, column2, column3, column4 = st.columns(4)
+    column1.metric("Moje otwarte zadania", len(open_tasks))
+    column2.metric("Wolne zadania", len(free_tasks))
+    column3.metric("Godziny w tym miesiącu", f"{number_or_zero(report['actual_hours']):g}")
+    column4.metric("Alokacja (%)", report["current_allocation_percentage"])
+
+    st.subheader("Moje otwarte zadania")
+    if len(open_tasks) == 0:
+        st.caption("Nie masz otwartych zadań.")
+        return
+    rows = []
+    for task in sorted(open_tasks, key=deadline_of):
+        rows.append(
+            {
+                "Zadanie": f"#{task['task_id']} {task['title']}",
+                "Projekt": f"Projekt #{task['project_id']}",
+                "Status": label(TASK_STATUS_LABELS, task["status"]),
+                "Termin": task["deadline"],
+                "Estymacja (h)": number_or_zero(task["estimated_hours"]),
+            }
+        )
+    st.dataframe(rows, hide_index=True, width="stretch")
+
 user = require_login()
 today = date.today()
 page_header(f"Dzień dobry, {user.display_name}", f"Podsumowanie na {today:%d.%m.%Y}")
 
 if user.role != ROLE_ADMIN and user.role != ROLE_PM:
-    todo_backend("Dane ról")
+    show_worker_dashboard()
     st.stop()
 
 # Pobranie danych z API

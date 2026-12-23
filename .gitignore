@@ -5,3 +5,6 @@ db1
 .env.*
 !.env.example
 secrets/
+
+# Test accounts
+frontend/konta_testowe.txt

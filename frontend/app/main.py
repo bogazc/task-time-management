@@ -105,6 +105,13 @@ PAGES = [
     },
     {
         "section": "Moduły",
+        "file": "pages/04_Moje_Zadania.py",
+        "title": "Moje zadania",
+        "icon": ":material/task_alt:",
+        "roles": WORKERS,
+    },
+    {
+        "section": "Moduły",
         "file": "pages/06_Technologie_i_Kadry.py",
         "title": "Technologie i Kadry",
         "icon": ":material/badge:",

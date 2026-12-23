@@ -120,6 +120,12 @@ DETAIL_TRANSLATIONS = {
         "Zakończone zadanie nie może mieć niezakończonych podzadań."
     ),
     "Required technology does not exist": "Wybrana technologia nie istnieje.",
+    "Completed tasks cannot be claimed": "Nie można pobrać zakończonego zadania.",
+    "Task has already been assigned": "Ktoś już pobrał to zadanie.",
+    "You must be an active member of the task's project to claim it": (
+        "Zadanie może pobrać tylko członek zespołu projektu."
+    ),
+    "You can only update tasks assigned to you": "To zadanie nie jest już przypisane do Ciebie.",
 }
 
 # Nazwy pól używane w komunikatach o błędach walidacji.

@@ -12,7 +12,6 @@ from components.ui import (
     show_flash,
     stop_on_api_error,
     text_or_empty,
-    todo_backend,
 )
 from services import api_client, reference
 from services.api_client import ApiError
@@ -159,7 +158,6 @@ st.caption(
     f"Suma estymacji zadań: {sum_hours(main_tasks):g} h, estymacja projektu: {project_hours:g} h. "
     f"Daty zadań muszą mieścić się w projekcie: {project['start_date']} – {project['deadline']}."
 )
-todo_backend("Pobieranie zadań")
 
 # Dodawanie zadania głównego
 with st.expander("Dodaj zadanie"):
