@@ -26,6 +26,67 @@ async def list_project_tasks(
     return list(result)
 
 
+async def list_employee_assigned_tasks(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[Task]:
+    result = await session.scalars(
+        select(Task)
+        .join(
+            TaskAssignment,
+            (TaskAssignment.task_id == Task.task_id)
+            & (TaskAssignment.project_id == Task.project_id),
+        )
+        .where(TaskAssignment.employee_id == employee_id)
+        .order_by(Task.start_date, Task.deadline, Task.task_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
+
+
+async def list_available_tasks(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    limit: int,
+    offset: int,
+) -> list[Task]:
+    active_membership = (
+        select(ProjectMember.employee_id)
+        .join(Employee, Employee.employee_id == ProjectMember.employee_id)
+        .where(
+            ProjectMember.project_id == Task.project_id,
+            ProjectMember.employee_id == employee_id,
+            Employee.is_active.is_(True),
+        )
+        .exists()
+    )
+    existing_assignment = (
+        select(TaskAssignment.employee_id)
+        .where(
+            TaskAssignment.task_id == Task.task_id,
+            TaskAssignment.project_id == Task.project_id,
+        )
+        .exists()
+    )
+    result = await session.scalars(
+        select(Task)
+        .where(
+            Task.status != "DONE",
+            active_membership,
+            ~existing_assignment,
+        )
+        .order_by(Task.start_date, Task.deadline, Task.task_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
+
+
 async def get_task(session: AsyncSession, task_id: int) -> Task | None:
     return await session.get(Task, task_id)
 
@@ -84,6 +145,7 @@ def create_task(
     *,
     project_id: int,
     parent_task_id: int | None = None,
+    required_technology_id: int | None = None,
     title: str,
     description: str | None,
     status: str,
@@ -94,6 +156,7 @@ def create_task(
     task = Task(
         project_id=project_id,
         parent_task_id=parent_task_id,
+        required_technology_id=required_technology_id,
         title=title,
         description=description,
         status=status,

@@ -60,12 +60,8 @@ async def ensure_technology_catalog() -> None:
             ]
         )
         await session.execute(
-            statement.on_conflict_do_update(
+            statement.on_conflict_do_nothing(
                 index_elements=[Technology.name],
-                set_={
-                    "category": statement.excluded.category,
-                    "recommendation_guidelines": None,
-                },
             )
         )
         await session.commit()

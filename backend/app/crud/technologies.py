@@ -22,3 +22,31 @@ async def get_technologies_by_ids(
         select(Technology).where(Technology.technology_id.in_(technology_ids))
     )
     return list(result)
+
+
+def create_technology(
+    session: AsyncSession,
+    *,
+    name: str,
+    category: str,
+    recommendation_guidelines: str | None,
+) -> Technology:
+    technology = Technology(
+        name=name,
+        category=category,
+        recommendation_guidelines=recommendation_guidelines,
+    )
+    session.add(technology)
+    return technology
+
+
+async def get_technology(
+    session: AsyncSession,
+    technology_id: int,
+) -> Technology | None:
+    return await session.get(Technology, technology_id)
+
+
+def update_technology(technology: Technology, changes: dict[str, object]) -> None:
+    for field, value in changes.items():
+        setattr(technology, field, value)

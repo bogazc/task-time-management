@@ -12,6 +12,7 @@ from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.employees import Employee
 from app.schemas.auth import (
+    CurrentEmployeeResponse,
     EmployeeResponse,
     LoginRequest,
     RefreshRequest,
@@ -30,6 +31,7 @@ from app.services.auth import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
+WORKER_ROLES = frozenset({"DEVELOPER", "ANALYST", "TESTER"})
 
 
 def _unauthorized() -> HTTPException:
@@ -107,6 +109,24 @@ async def require_admin_or_pm(
             detail="Administrator or project manager privileges are required",
         )
     return employee
+
+
+async def require_worker(
+    employee: Employee = Depends(get_current_employee),
+) -> Employee:
+    if employee.system_role not in WORKER_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Employee privileges are required",
+        )
+    return employee
+
+
+@router.get("/me", response_model=CurrentEmployeeResponse)
+async def get_me(
+    employee: Employee = Depends(get_current_employee),
+) -> CurrentEmployeeResponse:
+    return CurrentEmployeeResponse.model_validate(employee)
 
 
 @router.post("/login", response_model=TokenResponse)

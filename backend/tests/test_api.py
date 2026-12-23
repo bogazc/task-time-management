@@ -241,6 +241,80 @@ def test_pm_can_list_technologies(
     assert res.status_code == 200
 
 
+def test_pm_can_search_active_employees_by_competency(
+    client: TestClient,
+    admin_headers: dict[str, str],
+):
+    technologies = client.get("/technologies", headers=admin_headers)
+    python_id = next(
+        technology["technology_id"]
+        for technology in technologies.json()
+        if technology["name"] == "Python"
+    )
+    developer = client.post(
+        "/auth/register",
+        json={
+            "email": "competency-dev@tasktime.com",
+            "password": "DevPassword1234!",
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "120.00",
+            "skills": [
+                {"technology_id": python_id, "proficiency_level": 4},
+            ],
+        },
+        headers=admin_headers,
+    )
+    assert developer.status_code == 201
+
+    manager = client.post(
+        "/auth/register",
+        json={
+            "email": "competency-pm@tasktime.com",
+            "password": "PmPassword1234!",
+            "first_name": "Project",
+            "last_name": "Manager",
+            "system_role": "PM",
+            "hourly_rate": "150.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert manager.status_code == 201
+    login = client.post(
+        "/auth/login",
+        json={
+            "email": "competency-pm@tasktime.com",
+            "password": "PmPassword1234!",
+        },
+    )
+    assert login.status_code == 200
+    pm_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    search = client.get(
+        "/employees/competency-search",
+        params={
+            "technology_ids": [python_id],
+            "min_proficiency": 4,
+        },
+        headers=pm_headers,
+    )
+
+    assert search.status_code == 200
+    candidates = search.json()
+    developer_id = developer.json()["employee_id"]
+    assert any(candidate["employee_id"] == developer_id for candidate in candidates)
+    matching_candidate = next(
+        candidate
+        for candidate in candidates
+        if candidate["employee_id"] == developer_id
+    )
+    assert "email" not in matching_candidate
+    assert "hourly_rate" not in matching_candidate
+    assert client.get("/employees", headers=pm_headers).status_code == 403
+
+
 def test_extra_fields_forbidden_and_like_escape(
     client: TestClient, admin_headers: dict[str, str]
 ):
@@ -449,14 +523,35 @@ def test_tasks_crud_and_member_removal_protection(
         == 201
     )
 
-    # Deadline zadania rowny deadline projektu powinien zostac odrzucony (422)
+    project_deadline = today + timedelta(days=30)
+    boundary_task = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "employee_ids": [1],
+            "title": "Deadline boundary task",
+            "start_date": today.isoformat(),
+            "deadline": project_deadline.isoformat(),
+            "estimated_hours": "8.00",
+        },
+        headers=admin_headers,
+    )
+    assert boundary_task.status_code == 201
+    assert boundary_task.json()["deadline"] == project_deadline.isoformat()
+    assert (
+        client.delete(
+            f"/tasks/{boundary_task.json()['task_id']}",
+            headers=admin_headers,
+        ).status_code
+        == 204
+    )
+
     bad_date = client.post(
         f"/projects/{project_id}/tasks",
         json={
             "employee_ids": [1],
-            "title": "Too late task",
+            "title": "After project deadline",
             "start_date": today.isoformat(),
-            "deadline": (today + timedelta(days=30)).isoformat(),
+            "deadline": (project_deadline + timedelta(days=1)).isoformat(),
             "estimated_hours": "8.00",
         },
         headers=admin_headers,
@@ -496,7 +591,15 @@ def test_tasks_crud_and_member_removal_protection(
     )
     assert blocked_remove.status_code == 409
 
-    # Po zmianie statusu zadania na DONE mozna juz usunac czlonka z projektu
+    # Zakoncz zadanie zgodnie z dozwolonym przeplywem statusow
+    review = client.patch(
+        f"/tasks/{task_id}",
+        json={"status": "REVIEW"},
+        headers=admin_headers,
+    )
+    assert review.status_code == 200
+    assert review.json()["status"] == "REVIEW"
+
     done = client.patch(
         f"/tasks/{task_id}",
         json={"status": "DONE"},
@@ -505,6 +608,7 @@ def test_tasks_crud_and_member_removal_protection(
     assert done.status_code == 200
     assert done.json()["status"] == "DONE"
 
+    # Po zakonczeniu zadania mozna usunac czlonka z projektu
     ok_remove = client.delete(
         f"/projects/{project_id}/members/1", headers=admin_headers
     )

@@ -12,8 +12,9 @@ from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.auth_tokens import RefreshToken
 from app.models.employees import Employee, EmployeeSkill
-from app.routers.auth import require_admin
+from app.routers.auth import WORKER_ROLES, require_admin, require_admin_or_pm
 from app.schemas.auth import (
+    EmployeeCompetencySearchResponse,
     EmployeeResponse,
     EmployeeSkillsUpdateRequest,
     EmployeeStatusUpdateRequest,
@@ -70,6 +71,59 @@ async def list_employees(
         offset=offset,
     )
     return [EmployeeResponse.model_validate(employee) for employee in employees]
+
+
+@router.get(
+    "/employees/competency-search",
+    response_model=list[EmployeeCompetencySearchResponse],
+)
+async def search_employees_by_competencies(
+    technology_ids: list[int] = Query(min_length=1, max_length=24),
+    min_proficiency: int | None = Query(default=None, ge=1, le=5),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    _: Employee = Depends(require_admin_or_pm),
+    session: AsyncSession = Depends(get_db),
+) -> list[EmployeeCompetencySearchResponse]:
+    if any(
+        technology_id < 1 or technology_id > MAX_POSTGRES_INTEGER
+        for technology_id in technology_ids
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Technology IDs must be between 1 and {MAX_POSTGRES_INTEGER}",
+        )
+    if len(technology_ids) != len(set(technology_ids)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Technology IDs must not contain duplicates",
+        )
+
+    technologies = await technology_crud.get_technologies_by_ids(
+        session,
+        set(technology_ids),
+    )
+    if len(technologies) != len(technology_ids):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="One or more technology IDs do not exist",
+        )
+
+    employees = await employee_crud.list_employees(
+        session,
+        system_role=None,
+        system_roles=set(WORKER_ROLES),
+        is_active=True,
+        search=None,
+        technology_ids=technology_ids,
+        min_proficiency=min_proficiency,
+        limit=limit,
+        offset=offset,
+    )
+    return [
+        EmployeeCompetencySearchResponse.model_validate(employee)
+        for employee in employees
+    ]
 
 
 @router.patch("/employees/{employee_id}", response_model=EmployeeResponse)

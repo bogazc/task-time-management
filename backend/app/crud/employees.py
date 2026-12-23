@@ -12,6 +12,7 @@ async def list_employees(
     session: AsyncSession,
     *,
     system_role: str | None,
+    system_roles: set[str] | None = None,
     is_active: bool | None,
     search: str | None,
     technology_ids: list[int] | None,
@@ -22,6 +23,8 @@ async def list_employees(
     conditions = []
     if system_role is not None:
         conditions.append(Employee.system_role == system_role)
+    if system_roles is not None:
+        conditions.append(Employee.system_role.in_(system_roles))
     if is_active is not None:
         conditions.append(Employee.is_active.is_(is_active))
     if search is not None and search.strip():
