@@ -4,8 +4,10 @@ from services import api_client
 from services.api_client import ApiError
 from services.session import (
     ROLE_ADMIN,
-    ROLE_EXECUTOR,
+    ROLE_ANALYST,
+    ROLE_DEVELOPER,
     ROLE_PM,
+    ROLE_TESTER,
     current_user,
     load_current_user,
 )
@@ -69,8 +71,9 @@ def render_sidebar(user):
         if st.button("Wyloguj", icon=":material/logout:", width="stretch"):
             confirm_logout()
 
-ALL_ROLES = [ROLE_ADMIN, ROLE_PM, ROLE_EXECUTOR]
 MANAGERS = [ROLE_ADMIN, ROLE_PM]
+WORKERS = [ROLE_DEVELOPER, ROLE_ANALYST, ROLE_TESTER]
+ALL_ROLES = MANAGERS + WORKERS
 PAGES = [
     {
         "section": "Start",

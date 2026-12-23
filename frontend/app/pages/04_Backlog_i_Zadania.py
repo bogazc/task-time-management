@@ -28,6 +28,7 @@ show_flash()
 
 try:
     projects = reference.projects()
+    technologies = reference.technologies()
 except ApiError as error:
     stop_on_api_error(error)
 
@@ -49,6 +50,10 @@ member_names = {}
 for member in members:
     member_names[member["employee_id"]] = reference.person_name(member["employee"])
 
+technology_names = {None: "Brak"}
+for technology in technologies:
+    technology_names[technology["technology_id"]] = technology["name"]
+
 task_titles = reference.names_by_id(tasks, "task_id", "title")
 
 def employees_text(employee_ids):
@@ -65,6 +70,7 @@ def task_row(task):
         "Zadanie": task["title"],
         "Zadanie główne": task_titles.get(task["parent_task_id"], "–"),
         "Status": label(TASK_STATUS_LABELS, task["status"]),
+        "Technologia": label(technology_names, task["required_technology_id"]),
         "Wykonawcy": employees_text(task["employee_ids"]),
         "Start": task["start_date"],
         "Termin": task["deadline"],
@@ -77,7 +83,11 @@ def sum_hours(task_list):
         total = total + number_or_zero(task["estimated_hours"])
     return total
 
-def task_fields(task):
+def next_statuses(status):
+    position = TASK_STATUSES.index(status)
+    return TASK_STATUSES[position : position + 2]
+
+def task_fields(task, statuses):
     title = st.text_input("Tytuł", task["title"])
     description = st.text_area("Opis", task["description"])
     employee_ids = st.multiselect(
@@ -88,9 +98,16 @@ def task_fields(task):
     )
     status = st.selectbox(
         "Status",
-        TASK_STATUSES,
-        index=TASK_STATUSES.index(task["status"]),
+        statuses,
+        index=statuses.index(task["status"]),
         format_func=TASK_STATUS_LABELS.get,
+    )
+    technology_ids = list(technology_names)
+    technology_id = st.selectbox(
+        "Wymagana technologia",
+        technology_ids,
+        index=technology_ids.index(task["required_technology_id"]),
+        format_func=technology_names.get,
     )
     start = st.date_input("Data rozpoczęcia", date.fromisoformat(task["start_date"]))
     deadline = st.date_input("Termin", date.fromisoformat(task["deadline"]))
@@ -100,6 +117,7 @@ def task_fields(task):
         "description": description,
         "employee_ids": sorted(employee_ids),
         "status": status,
+        "required_technology_id": technology_id,
         "start_date": start.isoformat(),
         "deadline": deadline.isoformat(),
         "estimated_hours": hours,
@@ -153,12 +171,13 @@ with st.expander("Dodaj zadanie"):
         "description": "",
         "employee_ids": [],
         "status": "BACKLOG",
+        "required_technology_id": None,
         "start_date": default_start,
         "deadline": project["deadline"],
         "estimated_hours": 0.0,
     }
     with st.form(f"add_task_{project_id}", clear_on_submit=True):
-        new_task = task_fields(empty_task)
+        new_task = task_fields(empty_task, TASK_STATUSES)
         if st.form_submit_button("Dodaj", type="primary"):
             message = f"Dodano zadanie {new_task['title']}."
             save("POST", f"/projects/{project_id}/tasks", new_task, message)
@@ -188,14 +207,14 @@ with tab_data:
     original["description"] = text_or_empty(task["description"])
     original["estimated_hours"] = number_or_zero(task["estimated_hours"])
 
+    st.caption("Status można zmienić tylko o jeden krok do przodu, bez cofania.")
     with st.form(f"edit_task_{task_id}"):
-        edited = task_fields(original)
+        edited = task_fields(original, next_statuses(task["status"]))
         if st.form_submit_button("Zapisz", type="primary"):
             save_changes(f"/tasks/{task_id}", original, edited, "Zapisano zmiany zadania.")
 
     if st.button("Usuń zadanie", key=f"remove_task_{task_id}"):
         save("DELETE", f"/tasks/{task_id}", None, f"Usunięto zadanie {task['title']}.")
-    todo_backend("Wymagana technologia")
 
 with tab_subtasks:
     if task["parent_task_id"] is not None:
@@ -221,12 +240,13 @@ with tab_subtasks:
                 "description": "",
                 "employee_ids": [],
                 "status": "BACKLOG",
+                "required_technology_id": None,
                 "start_date": task["start_date"],
                 "deadline": task["deadline"],
                 "estimated_hours": 0.0,
             }
             with st.form(f"add_subtask_{task_id}", clear_on_submit=True):
-                new_subtask = task_fields(empty_subtask)
+                new_subtask = task_fields(empty_subtask, TASK_STATUSES)
                 if st.form_submit_button("Dodaj podzadanie", type="primary"):
                     message = f"Dodano podzadanie {new_subtask['title']}."
                     save("POST", f"/tasks/{task_id}/subtasks", new_subtask, message)

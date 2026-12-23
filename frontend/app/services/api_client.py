@@ -119,6 +119,7 @@ DETAIL_TRANSLATIONS = {
     "A completed parent task cannot have an unfinished subtask": (
         "Zakończone zadanie nie może mieć niezakończonych podzadań."
     ),
+    "Required technology does not exist": "Wybrana technologia nie istnieje.",
 }
 
 # Nazwy pól używane w komunikatach o błędach walidacji.
@@ -155,6 +156,7 @@ FIELD_LABELS = {
     "architect_notes": "Notatki architekta",
     "title": "Tytuł",
     "employee_ids": "Wykonawcy",
+    "required_technology_id": "Wymagana technologia",
 }
 
 class ApiError(Exception):
@@ -171,6 +173,8 @@ class SessionExpiredError(ApiError):
 def translate(message):
     if message in DETAIL_TRANSLATIONS:
         return DETAIL_TRANSLATIONS[message]
+    if message.startswith("Task status cannot transition"):
+        return "Status zadania można zmienić tylko o jeden krok do przodu."
     return message
 
 def format_validation_errors(errors):

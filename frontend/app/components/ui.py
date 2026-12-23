@@ -8,7 +8,6 @@ SYSTEM_ROLE_LABELS = {
     "DEVELOPER": "Programista",
     "ANALYST": "Analityk",
     "TESTER": "Tester",
-    "EXECUTOR": "Wykonawca (DEV / AN / QA)",
 }
 
 TECHNOLOGY_CATEGORY_LABELS = {
