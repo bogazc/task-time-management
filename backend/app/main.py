@@ -14,6 +14,7 @@ from app.routers.projects import router as projects_router
 from app.routers.scheduling import router as scheduling_router
 from app.routers.subtasks import router as subtasks_router
 from app.routers.tasks import router as tasks_router
+from app.routers.time_logs import router as time_logs_router
 from app.routers.technologies import router as technologies_router
 from app.services.bootstrap import ensure_bootstrap_admin
 
@@ -40,4 +41,5 @@ app.include_router(projects_router)
 app.include_router(scheduling_router)
 app.include_router(tasks_router)
 app.include_router(subtasks_router)
+app.include_router(time_logs_router)
 app.include_router(technologies_router)
