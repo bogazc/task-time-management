@@ -12,6 +12,11 @@ TaskStatus = Literal["BACKLOG", "TODO", "IN_PROGRESS", "REVIEW", "DONE"]
 
 class TaskCreateRequest(RequestModel):
     employee_ids: list[int] = Field(default_factory=list, max_length=100)
+    required_technology_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=10000)
     status: TaskStatus = "BACKLOG"
@@ -60,6 +65,11 @@ class TaskCreateRequest(RequestModel):
 
 class TaskUpdateRequest(RequestModel):
     employee_ids: list[int] | None = Field(default=None, max_length=100)
+    required_technology_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=10000)
     status: TaskStatus | None = None
@@ -118,6 +128,7 @@ class TaskResponse(BaseModel):
     task_id: int
     project_id: int
     parent_task_id: int | None
+    required_technology_id: int | None
     employee_ids: list[int]
     title: str
     description: str | None

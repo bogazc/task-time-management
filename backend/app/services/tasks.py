@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.crud import projects as project_crud
 from app.crud import subtasks as subtask_crud
 from app.crud import tasks as task_crud
+from app.crud import technologies as technology_crud
 from app.models.projects import Project
 from app.models.tasks import Task
 from app.schemas.tasks import TaskCreateRequest, TaskStatus, TaskUpdateRequest
@@ -108,6 +109,20 @@ async def validate_project_employees(
         )
 
 
+async def validate_required_technology(
+    session: AsyncSession,
+    technology_id: int | None,
+) -> None:
+    if technology_id is None:
+        return
+    technologies = await technology_crud.get_technologies_by_ids(
+        session,
+        {technology_id},
+    )
+    if not technologies:
+        raise TaskValidationError("Required technology does not exist")
+
+
 async def create_task(
     session: AsyncSession,
     project_id: int,
@@ -119,12 +134,17 @@ async def create_task(
     if project is None:
         raise TaskProjectNotFoundError("Project not found")
     validate_task_dates(project, payload.start_date, payload.deadline)
+    await validate_required_technology(
+        session,
+        payload.required_technology_id,
+    )
     await validate_project_employees(session, project_id, payload.employee_ids)
 
     task = task_crud.create_task(
         session,
         project_id=project_id,
         parent_task_id=parent_task_id,
+        required_technology_id=payload.required_technology_id,
         title=payload.title,
         description=payload.description,
         status=payload.status,
@@ -299,9 +319,11 @@ async def update_task(
     if any(
         value is None
         for field, value in changes.items()
-        if field != "description"
+        if field not in {"description", "required_technology_id"}
     ):
-        raise TaskValidationError("Only description can be null")
+        raise TaskValidationError(
+            "Only description and required technology can be null"
+        )
 
     task = await task_crud.get_task_for_update(session, task_id)
     if task is None:
@@ -321,6 +343,11 @@ async def update_task(
     employee_ids = changes.pop("employee_ids", None)
     if employee_ids is not None:
         await validate_project_employees(session, task.project_id, employee_ids)
+    if "required_technology_id" in changes:
+        await validate_required_technology(
+            session,
+            changes["required_technology_id"],
+        )
 
     effective_start_date = (
         payload.start_date if payload.start_date is not None else task.start_date

@@ -1,7 +1,15 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.schemas.base import RequestModel
@@ -152,6 +160,66 @@ class TechnologyResponse(BaseModel):
     name: str
     category: TechnologyCategory
     recommendation_guidelines: str | None
+
+
+class TechnologyCreateRequest(RequestModel):
+    name: str = Field(min_length=1, max_length=100)
+    category: TechnologyCategory
+    recommendation_guidelines: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Technology name must not be empty")
+        return value
+
+    @field_validator("recommendation_guidelines")
+    @classmethod
+    def strip_recommendation_guidelines(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class TechnologyUpdateRequest(RequestModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    category: TechnologyCategory | None = None
+    recommendation_guidelines: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Technology name must not be empty")
+        return value
+
+    @field_validator("recommendation_guidelines")
+    @classmethod
+    def strip_recommendation_guidelines(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+    @model_validator(mode="after")
+    def validate_changes(self) -> "TechnologyUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("At least one technology field must be provided")
+        if (
+            "name" in self.model_fields_set
+            and self.name is None
+        ) or (
+            "category" in self.model_fields_set
+            and self.category is None
+        ):
+            raise ValueError("Technology name and category cannot be null")
+        return self
 
 
 class EmployeeSkillResponse(BaseModel):

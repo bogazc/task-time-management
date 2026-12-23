@@ -17,6 +17,7 @@ def task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
         task_id=task.task_id,
         project_id=task.project_id,
         parent_task_id=task.parent_task_id,
+        required_technology_id=task.required_technology_id,
         employee_ids=employee_ids,
         title=task.title,
         description=task.description,

@@ -145,6 +145,7 @@ def create_task(
     *,
     project_id: int,
     parent_task_id: int | None = None,
+    required_technology_id: int | None = None,
     title: str,
     description: str | None,
     status: str,
@@ -155,6 +156,7 @@ def create_task(
     task = Task(
         project_id=project_id,
         parent_task_id=parent_task_id,
+        required_technology_id=required_technology_id,
         title=title,
         description=description,
         status=status,
