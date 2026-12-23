@@ -108,6 +108,10 @@ class TaskUpdateRequest(RequestModel):
         return value or None
 
 
+class TaskStatusUpdateRequest(RequestModel):
+    status: TaskStatus
+
+
 class TaskResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

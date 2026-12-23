@@ -5,6 +5,7 @@ from app.schemas.tasks import TaskResponse
 from app.services.tasks import (
     TaskConflictError,
     TaskNotFoundError,
+    TaskPermissionError,
     TaskProjectNotFoundError,
     TaskServiceError,
     TaskValidationError,
@@ -35,6 +36,11 @@ def service_error_to_http(error: TaskServiceError) -> HTTPException:
     if isinstance(error, TaskValidationError):
         return HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(error),
+        )
+    if isinstance(error, TaskPermissionError):
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
             detail=str(error),
         )
     if isinstance(error, TaskConflictError):

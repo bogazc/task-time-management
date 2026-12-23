@@ -6,7 +6,12 @@ from app.db.database import get_db
 from app.models.employees import Employee
 from app.routers.auth import require_admin_or_pm, require_worker
 from app.routers.task_helpers import service_error_to_http, task_response
-from app.schemas.tasks import TaskCreateRequest, TaskResponse, TaskUpdateRequest
+from app.schemas.tasks import (
+    TaskCreateRequest,
+    TaskResponse,
+    TaskStatusUpdateRequest,
+    TaskUpdateRequest,
+)
 from app.services import tasks as task_service
 from app.services.tasks import TaskServiceError
 
@@ -28,6 +33,64 @@ async def list_my_tasks(
         offset=offset,
     )
     return [task_response(task, employee_ids) for task, employee_ids in tasks]
+
+
+@router.get("/me/tasks/available", response_model=list[TaskResponse])
+async def list_available_tasks(
+    employee: Employee = Depends(require_worker),
+    session: AsyncSession = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[TaskResponse]:
+    tasks = await task_service.list_available_employee_tasks(
+        session,
+        employee.employee_id,
+        limit=limit,
+        offset=offset,
+    )
+    return [task_response(task, employee_ids) for task, employee_ids in tasks]
+
+
+@router.post(
+    "/me/tasks/{task_id}/claim",
+    response_model=TaskResponse,
+)
+async def claim_my_task(
+    task_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    employee: Employee = Depends(require_worker),
+    session: AsyncSession = Depends(get_db),
+) -> TaskResponse:
+    try:
+        task, employee_ids = await task_service.claim_employee_task(
+            session,
+            task_id,
+            employee.employee_id,
+        )
+    except TaskServiceError as error:
+        raise service_error_to_http(error) from error
+    return task_response(task, employee_ids)
+
+
+@router.patch(
+    "/me/tasks/{task_id}/status",
+    response_model=TaskResponse,
+)
+async def update_my_task_status(
+    payload: TaskStatusUpdateRequest,
+    task_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    employee: Employee = Depends(require_worker),
+    session: AsyncSession = Depends(get_db),
+) -> TaskResponse:
+    try:
+        task, employee_ids = await task_service.update_employee_task_status(
+            session,
+            task_id,
+            employee.employee_id,
+            payload.status,
+        )
+    except TaskServiceError as error:
+        raise service_error_to_http(error) from error
+    return task_response(task, employee_ids)
 
 
 @router.post(
