@@ -241,3 +241,13 @@ class EmployeeResponse(BaseModel):
     hourly_rate: Decimal
     is_active: bool
     skills: list[EmployeeSkillResponse] = Field(default_factory=list)
+
+
+class EmployeeCompetencySearchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    employee_id: int
+    first_name: str
+    last_name: str
+    system_role: SystemRole
+    skills: list[EmployeeSkillResponse] = Field(default_factory=list)
