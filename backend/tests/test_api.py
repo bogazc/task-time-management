@@ -449,14 +449,35 @@ def test_tasks_crud_and_member_removal_protection(
         == 201
     )
 
-    # Deadline zadania rowny deadline projektu powinien zostac odrzucony (422)
+    project_deadline = today + timedelta(days=30)
+    boundary_task = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "employee_ids": [1],
+            "title": "Deadline boundary task",
+            "start_date": today.isoformat(),
+            "deadline": project_deadline.isoformat(),
+            "estimated_hours": "8.00",
+        },
+        headers=admin_headers,
+    )
+    assert boundary_task.status_code == 201
+    assert boundary_task.json()["deadline"] == project_deadline.isoformat()
+    assert (
+        client.delete(
+            f"/tasks/{boundary_task.json()['task_id']}",
+            headers=admin_headers,
+        ).status_code
+        == 204
+    )
+
     bad_date = client.post(
         f"/projects/{project_id}/tasks",
         json={
             "employee_ids": [1],
-            "title": "Too late task",
+            "title": "After project deadline",
             "start_date": today.isoformat(),
-            "deadline": (today + timedelta(days=30)).isoformat(),
+            "deadline": (project_deadline + timedelta(days=1)).isoformat(),
             "estimated_hours": "8.00",
         },
         headers=admin_headers,
