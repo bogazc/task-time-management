@@ -1,12 +1,16 @@
+from datetime import date
 import streamlit as st
 from components.auth_guard import require_login
 from components.ui import (
     TASK_STATUS_LABELS,
+    clickable_table,
     filter_selectbox,
+    flash_success,
     label,
     number_or_zero,
     page_header,
     save,
+    show_api_error,
     show_flash,
     stop_on_api_error,
 )
@@ -14,7 +18,13 @@ from services import api_client, reference
 from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
 
-TASK_STATUSES = list(TASK_STATUS_LABELS)
+# Następny krok: nazwa przycisku i status, który ustawia
+NEXT_STEPS = {
+    "BACKLOG": {"button": "Przyjmij", "status": "TODO"},
+    "TODO": {"button": "Rozpocznij", "status": "IN_PROGRESS"},
+    "IN_PROGRESS": {"button": "Oddaj do sprawdzenia", "status": "REVIEW"},
+    "REVIEW": {"button": "Zatwierdź", "status": "DONE"},
+}
 
 user = require_login()
 is_manager = user.role == ROLE_ADMIN or user.role == ROLE_PM
@@ -48,8 +58,8 @@ def task_row(task):
         "Zadanie główne": parent,
         "Projekt": project_names.get(task["project_id"], f"Projekt #{task['project_id']}"),
         "Status": label(TASK_STATUS_LABELS, task["status"]),
-        "Start": task["start_date"],
-        "Termin": task["deadline"],
+        "Start": date.fromisoformat(task["start_date"]),
+        "Termin": date.fromisoformat(task["deadline"]),
         "Estymacja (h)": number_or_zero(task["estimated_hours"]),
     }
 
@@ -59,10 +69,50 @@ def show_description(task):
     else:
         st.text(task["description"])
 
+def change_status(task, message):
+    new_status = NEXT_STEPS[task["status"]]["status"]
+    if is_manager:
+        path = f"/tasks/{task['task_id']}"
+    else:
+        path = f"/me/tasks/{task['task_id']}/status"
+    save("PATCH", path, {"status": new_status}, message)
+
+def hand_over_with_hours(task, hours, description):
+    """Najpierw zmienia status, a potem dodaje wpis czasu pracy."""
+    try:
+        path = f"/me/tasks/{task['task_id']}/status"
+        api_client.request("PATCH", path, json={"status": "REVIEW"})
+    except ApiError as error:
+        show_api_error(error)
+        return
+    new_log = {
+        "task_id": task["task_id"],
+        "work_date": date.today().isoformat(),
+        "hours_spent": round(hours, 2),
+        "work_description": description,
+    }
+    message = f"Oddano do sprawdzenia zadanie {task['title']} i dodano {hours:g} h."
+    save("POST", "/me/time-logs", new_log, message)
+
+def claim_task(task):
+    """Pobiera zadanie; zadanie z backlogu przechodzi od razu do „Do zrobienia”."""
+    path = f"/me/tasks/{task['task_id']}"
+    try:
+        api_client.request("POST", path + "/claim")
+        if task["status"] == "BACKLOG":
+            api_client.request("PATCH", path + "/status", json={"status": "TODO"})
+    except ApiError as error:
+        show_api_error(error)
+        return
+    flash_success(f"Pobrano zadanie {task['title']}. Jest teraz w zakładce Moje zadania.")
+    st.rerun()
+
 if is_manager:
     tab_my = st.container()
 else:
-    tab_my, tab_free = st.tabs(["Moje zadania", "Wolne zadania"])
+    tab_my, tab_free = st.tabs(
+        ["Moje zadania", "Wolne zadania"], key="my_task_tabs", on_change="rerun"
+    )
 
 # Zakładka: Moje zadania
 with tab_my:
@@ -70,43 +120,52 @@ with tab_my:
         st, "Status", TASK_STATUS_LABELS, "Wszystkie", key="filter_my_status"
     )
     rows = []
+    shown_ids = []
+    task_id = None
     for task in my_tasks:
         if filter_status is not None and task["status"] != filter_status:
             continue
         rows.append(task_row(task))
+        shown_ids.append(task["task_id"])
     if len(rows) == 0:
         st.caption("Brak zadań.")
     else:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        st.caption("Kliknij zadanie w tabeli, aby zobaczyć opis i zmienić status.")
+        task_id = clickable_table(rows, shown_ids, "my_tasks")
 
-    open_titles = {}
-    for task in my_tasks:
-        if task["status"] != "DONE":
-            open_titles[task["task_id"]] = f"#{task['task_id']} {task['title']}"
-
-    if len(open_titles) > 0:
-        st.subheader("Zmiana statusu")
-        task_id = st.selectbox(
-            "Zadanie", list(open_titles), format_func=open_titles.get, key="my_task"
-        )
-        task = reference.find_by_id(my_tasks, "task_id", task_id)
+    task = reference.find_by_id(my_tasks, "task_id", task_id)
+    if task is not None:
+        st.subheader(f"#{task_id} {task['title']}")
         show_description(task)
-
-        position = TASK_STATUSES.index(task["status"])
-        next_status = TASK_STATUSES[position + 1]
         status_name = TASK_STATUS_LABELS[task["status"]]
-        next_name = TASK_STATUS_LABELS[next_status]
         st.write(f"Obecny status: **{status_name}**")
         # ID i status w kluczu: kliknięcie nie trafi w inne zadanie po odświeżeniu listy.
-        button_key = f"status_{task_id}_{next_status}"
-        if st.button(f"Zmień na: {next_name}", type="primary", key=button_key):
-            message = f"Zmieniono status zadania {task['title']} na: {next_name}."
-            if is_manager:
-                path = f"/tasks/{task_id}"
-            else:
-                path = f"/me/tasks/{task_id}/status"
-            save("PATCH", path, {"status": next_status}, message)
-        st.caption("Statusu nie można cofnąć.")
+        step_key = f"step_{task_id}_{task['status']}"
+        if task["status"] == "DONE":
+            st.caption("Zadanie jest zakończone.")
+        elif task["status"] == "REVIEW" and not is_manager:
+            st.caption("Zadanie czeka na zatwierdzenie przez kierownika projektu.")
+        elif task["status"] == "IN_PROGRESS" and not is_manager:
+            with st.form(step_key):
+                hours = st.number_input(
+                    "Godziny pracy dzisiaj (0 = nie dodawaj wpisu)",
+                    min_value=0.0,
+                    max_value=24.0,
+                    step=0.5,
+                )
+                description = st.text_input("Opis pracy")
+                if st.form_submit_button("Oddaj do sprawdzenia", type="primary"):
+                    if hours == 0:
+                        change_status(task, f"Oddano do sprawdzenia zadanie {task['title']}.")
+                    elif description.strip() == "":
+                        st.error("Wpisz opis pracy.")
+                    else:
+                        hand_over_with_hours(task, hours, description)
+        else:
+            step = NEXT_STEPS[task["status"]]
+            if st.button(step["button"], type="primary", key=step_key):
+                next_name = TASK_STATUS_LABELS[step["status"]]
+                change_status(task, f"Zadanie {task['title']} ma teraz status: {next_name}.")
 
 if is_manager:
     st.stop()
@@ -117,17 +176,16 @@ with tab_free:
         st.caption("Brak wolnych zadań w Twoich projektach.")
     else:
         rows = []
-        free_titles = {}
+        free_ids = []
         for task in free_tasks:
             rows.append(task_row(task))
-            free_titles[task["task_id"]] = f"#{task['task_id']} {task['title']}"
-        st.dataframe(rows, hide_index=True, width="stretch")
+            free_ids.append(task["task_id"])
+        st.caption("Kliknij zadanie w tabeli, aby zobaczyć opis i je pobrać.")
+        task_id = clickable_table(rows, free_ids, "free_tasks")
 
-        task_id = st.selectbox(
-            "Wolne zadanie", list(free_titles), format_func=free_titles.get, key="free_task"
-        )
         task = reference.find_by_id(free_tasks, "task_id", task_id)
-        show_description(task)
-        if st.button("Pobierz zadanie", type="primary", key=f"claim_{task_id}"):
-            message = f"Pobrano zadanie {task['title']}."
-            save("POST", f"/me/tasks/{task_id}/claim", None, message)
+        if task is not None:
+            st.subheader(f"#{task_id} {task['title']}")
+            show_description(task)
+            if st.button("Pobierz zadanie", type="primary", key=f"claim_{task_id}"):
+                claim_task(task)

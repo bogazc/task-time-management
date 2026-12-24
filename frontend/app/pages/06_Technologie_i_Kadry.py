@@ -3,6 +3,7 @@ from components.auth_guard import require_login, require_roles
 from components.ui import (
     SYSTEM_ROLE_LABELS,
     TECHNOLOGY_CATEGORY_LABELS,
+    clickable_table,
     filter_selectbox,
     label,
     page_header,
@@ -61,7 +62,8 @@ def skill_levels(employee):
         levels[skill["technology_id"]] = skill["proficiency_level"]
     return levels
 
-tab_people, tab_tech = st.tabs(["Pracownicy", "Technologie"])
+# key i on_change: po zapisie zostaje otwarta ta sama zakładka
+tab_people, tab_tech = st.tabs(["Pracownicy", "Technologie"], key="people_tabs", on_change="rerun")
 
 # Zakładka: Pracownicy
 with tab_people:
@@ -77,6 +79,8 @@ with tab_people:
         search = st.text_input("Szukaj (imię, nazwisko, e-mail)").strip().lower()
 
         rows = []
+        shown_ids = []
+        employee_id = None
         for employee in employees:
             if filter_role is not None and employee["system_role"] != filter_role:
                 continue
@@ -94,6 +98,7 @@ with tab_people:
                 active_text = "Tak"
             else:
                 active_text = "Nie"
+            shown_ids.append(employee["employee_id"])
             rows.append(
                 {
                     "ID": employee["employee_id"],
@@ -108,20 +113,22 @@ with tab_people:
         if len(rows) == 0:
             st.caption("Brak pracowników.")
         else:
-            st.dataframe(rows, hide_index=True, width="stretch")
+            st.caption("Kliknij pracownika w tabeli, aby zmienić jego dane, kompetencje lub konto.")
+            employee_id = clickable_table(rows, shown_ids, "employees")
 
         # Dodawanie pracownika
         with st.expander("Dodaj pracownika"):
             with st.form("add_employee", clear_on_submit=True):
-                first_name = st.text_input("Imię")
-                last_name = st.text_input("Nazwisko")
-                email = st.text_input("E-mail")
-                password = st.text_input("Hasło (12–128 znaków)", type="password")
-                role = st.selectbox(
+                column1, column2 = st.columns(2)
+                first_name = column1.text_input("Imię")
+                last_name = column2.text_input("Nazwisko")
+                email = column1.text_input("E-mail")
+                password = column2.text_input("Hasło (12–128 znaków)", type="password")
+                role = column1.selectbox(
                     "Rola", ROLES, index=ROLES.index("DEVELOPER"), format_func=ROLE_NAMES.get
                 )
-                rate = st.number_input("Stawka (zł/h)", min_value=0.0, step=10.0)
-                st.caption("Kompetencje ustawisz po dodaniu, w sekcji „Edytuj pracownika”.")
+                rate = column2.number_input("Stawka (zł/h)", min_value=0.0, step=10.0)
+                st.caption("Kompetencje ustawisz po dodaniu, gdy klikniesz pracownika w tabeli.")
                 if st.form_submit_button("Dodaj", type="primary"):
                     new_employee = {
                         "first_name": first_name,
@@ -134,96 +141,91 @@ with tab_people:
                     message = f"Dodano pracownika {first_name} {last_name}."
                     save("POST", "/auth/register", new_employee, message)
 
-        # Edycja pracownika
-        if len(employees) > 0:
-            with st.expander("Edytuj pracownika"):
-                employee_labels = {}
-                for employee in employees:
-                    employee_labels[employee["employee_id"]] = (
-                        reference.person_name(employee) + " (" + employee["email"] + ")"
-                    )
-                employee_id = st.selectbox(
-                    "Pracownik", list(employee_labels), format_func=employee_labels.get
+        # Edycja klikniętego pracownika
+        employee = reference.find_by_id(employees, "employee_id", employee_id)
+        if employee is not None:
+            st.subheader(reference.person_name(employee))
+            employee_path = f"/employees/{employee_id}"
+
+            st.markdown("**Dane i rola**")
+            with st.form(f"edit_employee_{employee_id}"):
+                column1, column2 = st.columns(2)
+                first_name = column1.text_input(
+                    "Imię", employee["first_name"], key=f"first_name_{employee_id}"
                 )
-                employee = reference.find_by_id(employees, "employee_id", employee_id)
-                employee_path = f"/employees/{employee_id}"
-
-                st.markdown("**Dane i rola**")
-                with st.form(f"edit_employee_{employee_id}"):
-                    first_name = st.text_input(
-                        "Imię", employee["first_name"], key=f"first_name_{employee_id}"
-                    )
-                    last_name = st.text_input(
-                        "Nazwisko", employee["last_name"], key=f"last_name_{employee_id}"
-                    )
-                    email = st.text_input("E-mail", employee["email"], key=f"email_{employee_id}")
-                    role = st.selectbox(
-                        "Rola",
-                        ROLES,
-                        index=ROLES.index(employee["system_role"]),
-                        format_func=ROLE_NAMES.get,
-                        key=f"role_{employee_id}",
-                    )
-                    rate = st.number_input(
-                        "Stawka (zł/h)",
-                        min_value=0.0,
-                        step=10.0,
-                        value=float(employee["hourly_rate"]),
-                        key=f"rate_{employee_id}",
-                    )
-                    if st.form_submit_button("Zapisz", type="primary"):
-                        original = employee.copy()
-                        original["hourly_rate"] = float(employee["hourly_rate"])
-                        edited = {
-                            "first_name": first_name,
-                            "last_name": last_name,
-                            "email": email,
-                            "system_role": role,
-                            "hourly_rate": rate,
-                        }
-                        save_changes(employee_path, original, edited, "Zapisano dane pracownika.")
-
-                st.markdown("**Kompetencje** (poziom 1–5)")
-                current_levels = skill_levels(employee)
-                selected_ids = st.multiselect(
-                    "Technologie",
-                    list(tech_names),
-                    default=list(current_levels),
-                    format_func=tech_names.get,
-                    key=f"skills_{employee_id}",
+                last_name = column2.text_input(
+                    "Nazwisko", employee["last_name"], key=f"last_name_{employee_id}"
                 )
-                columns = st.columns(3)
-                skills = []
-                position = 0
-                for technology_id in selected_ids:
-                    column = columns[position % 3]
-                    level = column.number_input(
-                        tech_names[technology_id],
-                        min_value=1,
-                        max_value=5,
-                        value=current_levels.get(technology_id, 3),
-                        key=f"level_{employee_id}_{technology_id}",
-                    )
-                    skills.append({"technology_id": technology_id, "proficiency_level": level})
-                    position = position + 1
-                if st.button("Zapisz kompetencje", key=f"save_skills_{employee_id}"):
-                    save(
-                        "PUT",
-                        employee_path + "/skills",
-                        {"skills": skills},
-                        "Zapisano kompetencje.",
-                    )
+                email = st.text_input("E-mail", employee["email"], key=f"email_{employee_id}")
+                column3, column4 = st.columns(2)
+                role = column3.selectbox(
+                    "Rola",
+                    ROLES,
+                    index=ROLES.index(employee["system_role"]),
+                    format_func=ROLE_NAMES.get,
+                    key=f"role_{employee_id}",
+                )
+                rate = column4.number_input(
+                    "Stawka (zł/h)",
+                    min_value=0.0,
+                    step=10.0,
+                    value=float(employee["hourly_rate"]),
+                    key=f"rate_{employee_id}",
+                )
+                if st.form_submit_button("Zapisz", type="primary"):
+                    original = employee.copy()
+                    original["hourly_rate"] = float(employee["hourly_rate"])
+                    edited = {
+                        "first_name": first_name,
+                        "last_name": last_name,
+                        "email": email,
+                        "system_role": role,
+                        "hourly_rate": rate,
+                    }
+                    save_changes(employee_path, original, edited, "Zapisano dane pracownika.")
 
-                st.markdown("**Konto**")
-                status_path = employee_path + "/status"
-                if employee["is_active"]:
-                    if st.button("Dezaktywuj konto", key=f"deactivate_{employee_id}"):
-                        message = "Konto zostało dezaktywowane."
-                        save("PATCH", status_path, {"is_active": False}, message)
-                else:
-                    if st.button("Aktywuj konto", key=f"activate_{employee_id}"):
-                        message = "Konto zostało aktywowane."
-                        save("PATCH", status_path, {"is_active": True}, message)
+            st.markdown("**Kompetencje** (poziom 1–5)")
+            current_levels = skill_levels(employee)
+            selected_ids = st.multiselect(
+                "Technologie",
+                list(tech_names),
+                default=list(current_levels),
+                format_func=tech_names.get,
+                key=f"skills_{employee_id}",
+                placeholder="Wybierz technologie",
+            )
+            columns = st.columns(3)
+            skills = []
+            position = 0
+            for technology_id in selected_ids:
+                column = columns[position % 3]
+                level = column.number_input(
+                    tech_names[technology_id],
+                    min_value=1,
+                    max_value=5,
+                    value=current_levels.get(technology_id, 3),
+                    key=f"level_{employee_id}_{technology_id}",
+                )
+                skills.append({"technology_id": technology_id, "proficiency_level": level})
+                position = position + 1
+            if st.button("Zapisz kompetencje", key=f"save_skills_{employee_id}"):
+                save(
+                    "PUT",
+                    employee_path + "/skills",
+                    {"skills": skills},
+                    "Zapisano kompetencje.",
+                )
+
+            st.markdown("**Konto**")
+            status_path = employee_path + "/status"
+            if employee["is_active"]:
+                if st.button("Dezaktywuj konto", key=f"deactivate_{employee_id}"):
+                    message = "Konto zostało dezaktywowane."
+                    save("PATCH", status_path, {"is_active": False}, message)
+            else:
+                if st.button("Aktywuj konto", key=f"activate_{employee_id}"):
+                    message = "Konto zostało aktywowane."
+                    save("PATCH", status_path, {"is_active": True}, message)
 
 # Zakładka: Technologie
 with tab_tech:

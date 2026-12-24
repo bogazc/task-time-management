@@ -1,7 +1,13 @@
 from datetime import date
 import streamlit as st
 from components.auth_guard import require_login, require_roles
-from components.ui import filter_selectbox, number_or_zero, page_header, stop_on_api_error
+from components.ui import (
+    DATE_FORMAT,
+    filter_selectbox,
+    number_or_zero,
+    page_header,
+    stop_on_api_error,
+)
 from services import api_client, reference
 from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
@@ -78,8 +84,8 @@ with tab_project:
 with tab_workload:
     column_from, column_to = st.columns(2)
     today = date.today()
-    period_start = column_from.date_input("Od", today.replace(day=1))
-    period_end = column_to.date_input("Do", today)
+    period_start = column_from.date_input("Od", today.replace(day=1), format=DATE_FORMAT)
+    period_end = column_to.date_input("Do", today, format=DATE_FORMAT)
     path = f"/reports/workload?from={period_start}&to={period_end}"
 
     if user.is_admin:

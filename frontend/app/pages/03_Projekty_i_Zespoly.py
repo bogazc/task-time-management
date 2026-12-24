@@ -3,9 +3,12 @@ import streamlit as st
 from components.auth_guard import require_login, require_roles
 from components.ui import (
     COMPLEXITY_LABELS,
+    DATE_FORMAT,
     PROJECT_ROLE_LABELS,
     PROJECT_STATUS_LABELS,
     TECHNOLOGY_CATEGORY_LABELS,
+    clickable_table,
+    confirm_delete,
     filter_selectbox,
     label,
     number_or_zero,
@@ -66,11 +69,14 @@ filter_client = filter_selectbox(
 )
 
 rows = []
+shown_ids = []
+project_id = None
 for project in projects:
     if filter_status is not None and project["status"] != filter_status:
         continue
     if filter_client is not None and project["client_id"] != filter_client:
         continue
+    shown_ids.append(project["project_id"])
     rows.append(
         {
             "ID": project["project_id"],
@@ -79,15 +85,16 @@ for project in projects:
             "Kierownik": person(project["manager_id"]),
             "Złożoność": label(COMPLEXITY_LABELS, project["complexity_level"]),
             "Status": label(PROJECT_STATUS_LABELS, project["status"]),
-            "Start": project["start_date"],
-            "Termin": project["deadline"],
+            "Start": date.fromisoformat(project["start_date"]),
+            "Termin": date.fromisoformat(project["deadline"]),
             "Estymacja (h)": number_or_zero(project["estimated_hours"]),
         }
     )
 if len(rows) == 0:
     st.caption("Brak projektów.")
 else:
-    st.dataframe(rows, hide_index=True, width="stretch")
+    st.caption("Kliknij projekt w tabeli, aby zobaczyć szczegóły i go edytować.")
+    project_id = clickable_table(rows, shown_ids, "projects")
 
 # Dodawanie projektu (tylko dla klientów, którzy nie są nieaktywni)
 active_client_ids = []
@@ -104,19 +111,27 @@ with st.expander("Dodaj projekt"):
         with st.form("add_project", clear_on_submit=True):
             name = st.text_input("Nazwa")
             description = st.text_area("Opis")
-            client_id = st.selectbox("Klient", active_client_ids, format_func=client_names.get)
+            column1, column2 = st.columns(2)
+            client_id = column1.selectbox("Klient", active_client_ids, format_func=client_names.get)
             # Domyślnie kierownikiem jest zalogowany użytkownik.
-            manager_id = st.selectbox(
+            manager_id = column2.selectbox(
                 "Kierownik",
                 managers,
                 index=position_in_list(managers, user.employee_id),
                 format_func=employee_names.get,
             )
-            complexity = st.selectbox("Złożoność", complexities, format_func=COMPLEXITY_LABELS.get)
-            hours = st.number_input("Estymacja (h)", min_value=0.0, step=10.0)
-            start = st.date_input("Data rozpoczęcia", date.today())
-            deadline = st.date_input("Termin", date.today() + timedelta(days=30))
-            status = st.selectbox("Status", project_statuses, format_func=PROJECT_STATUS_LABELS.get)
+            complexity = column1.selectbox(
+                "Złożoność", complexities, format_func=COMPLEXITY_LABELS.get
+            )
+            status = column2.selectbox(
+                "Status", project_statuses, format_func=PROJECT_STATUS_LABELS.get
+            )
+            column3, column4, column5 = st.columns(3)
+            start = column3.date_input("Data rozpoczęcia", date.today(), format=DATE_FORMAT)
+            deadline = column4.date_input(
+                "Termin", date.today() + timedelta(days=30), format=DATE_FORMAT
+            )
+            hours = column5.number_input("Estymacja (h)", min_value=0.0, step=10.0)
             if st.form_submit_button("Dodaj", type="primary"):
                 new_project = {
                     "name": name,
@@ -131,16 +146,18 @@ with st.expander("Dodaj projekt"):
                 }
                 save("POST", "/projects", new_project, f"Dodano projekt {name}.")
 
-if len(projects) == 0:
-    st.stop()
-
-# Szczegóły wybranego projektu
-st.divider()
-project_names = reference.names_by_id(projects, "project_id", "name")
-project_id = st.selectbox("Projekt", list(project_names), format_func=project_names.get)
+# Szczegóły klikniętego projektu
 project = reference.find_by_id(projects, "project_id", project_id)
+if project is None:
+    st.stop()
+st.subheader(project["name"])
 
-tab_data, tab_team, tab_tech = st.tabs(["Dane projektu", "Zespół", "Technologie"])
+# key i on_change: po zapisie zostaje otwarta ta sama zakładka
+tab_data, tab_team, tab_tech = st.tabs(
+    ["Dane projektu", "Zespół", "Technologie"],
+    key=f"project_tabs_{project_id}",
+    on_change="rerun",
+)
 
 # Zakładka: Dane projektu
 with tab_data:
@@ -152,34 +169,40 @@ with tab_data:
     with st.form(f"edit_project_{project_id}"):
         name = st.text_input("Nazwa", project["name"])
         description = st.text_area("Opis", original["description"])
-        client_id = st.selectbox(
+        column1, column2 = st.columns(2)
+        client_id = column1.selectbox(
             "Klient",
             client_ids,
             index=client_ids.index(project["client_id"]),
             format_func=client_names.get,
         )
-        manager_id = st.selectbox(
+        manager_id = column2.selectbox(
             "Kierownik",
             managers,
             index=position_in_list(managers, project["manager_id"]),
             format_func=employee_names.get,
         )
-        complexity = st.selectbox(
+        complexity = column1.selectbox(
             "Złożoność",
             complexities,
             index=complexities.index(project["complexity_level"]),
             format_func=COMPLEXITY_LABELS.get,
         )
-        hours = st.number_input(
-            "Estymacja (h)", min_value=0.0, step=10.0, value=original["estimated_hours"]
-        )
-        start = st.date_input("Data rozpoczęcia", date.fromisoformat(project["start_date"]))
-        deadline = st.date_input("Termin", date.fromisoformat(project["deadline"]))
-        status = st.selectbox(
+        status = column2.selectbox(
             "Status",
             project_statuses,
             index=project_statuses.index(project["status"]),
             format_func=PROJECT_STATUS_LABELS.get,
+        )
+        column3, column4, column5 = st.columns(3)
+        start = column3.date_input(
+            "Data rozpoczęcia", date.fromisoformat(project["start_date"]), format=DATE_FORMAT
+        )
+        deadline = column4.date_input(
+            "Termin", date.fromisoformat(project["deadline"]), format=DATE_FORMAT
+        )
+        hours = column5.number_input(
+            "Estymacja (h)", min_value=0.0, step=10.0, value=original["estimated_hours"]
         )
         if st.form_submit_button("Zapisz", type="primary"):
             edited = {
@@ -205,10 +228,9 @@ with tab_team:
 
     rows = []
     member_ids = []
-    member_names = {}
+    member_id = None
     for member in members:
         member_ids.append(member["employee_id"])
-        member_names[member["employee_id"]] = reference.person_name(member["employee"])
         rows.append(
             {
                 "Pracownik": reference.person_name(member["employee"]),
@@ -220,7 +242,8 @@ with tab_team:
     if len(rows) == 0:
         st.caption("Zespół jest pusty.")
     else:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        st.caption("Kliknij osobę w tabeli, aby ją edytować albo usunąć z zespołu.")
+        member_id = clickable_table(rows, member_ids, f"members_{project_id}")
     todo_backend("Dobór kompetencji")
 
     # Kandydaci: aktywni pracownicy spoza zespołu, z informacją, ile procent już mają zajęte.
@@ -235,13 +258,14 @@ with tab_team:
             st.caption("Wszyscy aktywni pracownicy są już w zespole.")
         else:
             with st.form(f"add_member_{project_id}"):
-                employee_id = st.selectbox(
+                column1, column2, column3 = st.columns(3)
+                employee_id = column1.selectbox(
                     "Pracownik", list(candidate_names), format_func=candidate_names.get
                 )
-                role = st.selectbox(
+                role = column2.selectbox(
                     "Rola w projekcie", project_roles, format_func=PROJECT_ROLE_LABELS.get
                 )
-                percent = st.number_input("Alokacja (%)", min_value=1, max_value=100, value=50)
+                percent = column3.number_input("Alokacja (%)", min_value=1, max_value=100, value=50)
                 if st.form_submit_button("Dodaj", type="primary"):
                     new_member = {
                         "employee_id": employee_id,
@@ -255,34 +279,37 @@ with tab_team:
                         "Dodano osobę do zespołu.",
                     )
 
-    if len(members) > 0:
-        with st.expander("Zmień lub usuń członka zespołu"):
-            member_id = st.selectbox(
-                "Członek zespołu", list(member_names), format_func=member_names.get
+    # Edycja klikniętej osoby
+    member = reference.find_by_id(members, "employee_id", member_id)
+    if member is not None:
+        member_name = reference.person_name(member["employee"])
+        member_path = f"/projects/{project_id}/members/{member_id}"
+        st.markdown(f"**{member_name}**")
+
+        with st.form(f"edit_member_{project_id}_{member_id}"):
+            column1, column2 = st.columns(2)
+            role = column1.selectbox(
+                "Rola w projekcie",
+                project_roles,
+                index=project_roles.index(member["project_role"]),
+                format_func=PROJECT_ROLE_LABELS.get,
             )
-            member = reference.find_by_id(members, "employee_id", member_id)
-            member_path = f"/projects/{project_id}/members/{member_id}"
+            percent = column2.number_input(
+                "Alokacja (%)",
+                min_value=1,
+                max_value=100,
+                value=member["allocation_percentage"],
+            )
+            if st.form_submit_button("Zapisz", type="primary"):
+                edited = {"project_role": role, "allocation_percentage": percent}
+                save_changes(member_path, member, edited, "Zapisano zmiany w zespole.")
 
-            with st.form(f"edit_member_{project_id}_{member_id}"):
-                role = st.selectbox(
-                    "Rola w projekcie",
-                    project_roles,
-                    index=project_roles.index(member["project_role"]),
-                    format_func=PROJECT_ROLE_LABELS.get,
-                )
-                percent = st.number_input(
-                    "Alokacja (%)",
-                    min_value=1,
-                    max_value=100,
-                    value=member["allocation_percentage"],
-                )
-                if st.form_submit_button("Zapisz", type="primary"):
-                    edited = {"project_role": role, "allocation_percentage": percent}
-                    save_changes(member_path, member, edited, "Zapisano zmiany w zespole.")
-
-            if st.button("Usuń z zespołu", key=f"remove_member_{project_id}_{member_id}"):
-                message = f"Usunięto {member_names[member_id]} z zespołu."
-                save("DELETE", member_path, None, message)
+        if st.button("Usuń z zespołu", key=f"remove_member_{project_id}_{member_id}"):
+            confirm_delete(
+                f"Czy na pewno chcesz usunąć {member_name} z zespołu?",
+                member_path,
+                f"Usunięto {member_name} z zespołu.",
+            )
 
 # Zakładka: Technologie
 with tab_tech:
@@ -293,6 +320,7 @@ with tab_tech:
 
     rows = []
     recommendation_names = {}
+    selected_technology_id = None
     for recommendation in recommendations:
         technology = recommendation["technology"]
         recommendation_names[recommendation["technology_id"]] = technology["name"]
@@ -306,7 +334,10 @@ with tab_tech:
     if len(rows) == 0:
         st.caption("Brak rekomendowanych technologii.")
     else:
-        st.dataframe(rows, hide_index=True, width="stretch")
+        st.caption("Kliknij technologię w tabeli, aby zmienić notatki albo ją usunąć.")
+        selected_technology_id = clickable_table(
+            rows, list(recommendation_names), f"technologies_{project_id}"
+        )
 
     # Do dodania są tylko technologie, których projekt jeszcze nie ma.
     free_technologies = []
@@ -332,23 +363,23 @@ with tab_tech:
                         "Dodano technologię.",
                     )
 
-    if len(recommendations) > 0:
-        with st.expander("Zmień lub usuń technologię"):
-            technology_id = st.selectbox(
-                "Rekomendacja",
-                list(recommendation_names),
-                format_func=recommendation_names.get,
+    # Edycja klikniętej technologii
+    recommendation = reference.find_by_id(recommendations, "technology_id", selected_technology_id)
+    if recommendation is not None:
+        technology_name = recommendation["technology"]["name"]
+        technology_path = f"/projects/{project_id}/technologies/{selected_technology_id}"
+        st.markdown(f"**{technology_name}**")
+
+        with st.form(f"edit_tech_{project_id}_{selected_technology_id}"):
+            notes = st.text_area(
+                "Notatki architekta", text_or_empty(recommendation["architect_notes"])
             )
-            recommendation = reference.find_by_id(recommendations, "technology_id", technology_id)
-            technology_path = f"/projects/{project_id}/technologies/{technology_id}"
+            if st.form_submit_button("Zapisz", type="primary"):
+                save("PATCH", technology_path, {"architect_notes": notes}, "Zapisano notatki.")
 
-            with st.form(f"edit_tech_{project_id}_{technology_id}"):
-                notes = st.text_area(
-                    "Notatki architekta", text_or_empty(recommendation["architect_notes"])
-                )
-                if st.form_submit_button("Zapisz", type="primary"):
-                    save("PATCH", technology_path, {"architect_notes": notes}, "Zapisano notatki.")
-
-            if st.button("Usuń technologię", key=f"remove_tech_{project_id}_{technology_id}"):
-                message = f"Usunięto {recommendation_names[technology_id]} z rekomendacji."
-                save("DELETE", technology_path, None, message)
+        if st.button("Usuń technologię", key=f"remove_tech_{project_id}_{selected_technology_id}"):
+            confirm_delete(
+                f"Czy na pewno chcesz usunąć {technology_name} z rekomendacji?",
+                technology_path,
+                f"Usunięto {technology_name} z rekomendacji.",
+            )

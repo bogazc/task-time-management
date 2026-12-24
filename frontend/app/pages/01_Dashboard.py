@@ -2,6 +2,7 @@ from datetime import date, timedelta
 import streamlit as st
 from components.auth_guard import require_login
 from components.ui import (
+    DATE_COLUMNS,
     PROJECT_STATUS_LABELS,
     TASK_STATUS_LABELS,
     label,
@@ -50,11 +51,11 @@ def show_worker_dashboard():
                 "Zadanie": f"#{task['task_id']} {task['title']}",
                 "Projekt": f"Projekt #{task['project_id']}",
                 "Status": label(TASK_STATUS_LABELS, task["status"]),
-                "Termin": task["deadline"],
+                "Termin": date.fromisoformat(task["deadline"]),
                 "Estymacja (h)": number_or_zero(task["estimated_hours"]),
             }
         )
-    st.dataframe(rows, hide_index=True, width="stretch")
+    st.dataframe(rows, hide_index=True, width="stretch", column_config=DATE_COLUMNS)
 
 user = require_login()
 today = date.today()
@@ -94,6 +95,7 @@ deadline_limit = today + timedelta(days=30)
 deadline_soon = 0
 my_tasks = []
 free_tasks = 0
+review_tasks = 0
 for project in projects:
     if date.fromisoformat(project["deadline"]) <= deadline_limit:
         deadline_soon = deadline_soon + 1
@@ -102,6 +104,8 @@ for project in projects:
             my_tasks.append(task)
         if len(task["employee_ids"]) == 0 and task["status"] in OPEN_TASK_STATUSES:
             free_tasks = free_tasks + 1
+        if task["status"] == "REVIEW":
+            review_tasks = review_tasks + 1
 
 column1, column2, column3 = st.columns(3)
 column1.metric("Otwarte projekty", len(projects))
@@ -111,6 +115,7 @@ column3.metric("Aktywni klienci", active_clients)
 column4, column5, column6 = st.columns(3)
 column4.metric("Moje otwarte zadania", len(my_tasks))
 column5.metric("Wolne zadania bez wykonawcy", free_tasks)
+column6.metric("Zadania do zatwierdzenia", review_tasks)
 
 # Tabela otwartych projektów
 st.subheader("Otwarte projekty")
@@ -137,7 +142,7 @@ else:
                 "Projekt": project["name"],
                 "Klient": client_names.get(project["client_id"], "–"),
                 "Status": label(PROJECT_STATUS_LABELS, project["status"]),
-                "Termin": project["deadline"],
+                "Termin": date.fromisoformat(project["deadline"]),
                 "Dni do terminu": days_left,
                 "Zadania zrobione": f"{done_tasks} / {main_tasks}",
                 "Estymacja projektu (h)": number_or_zero(project["estimated_hours"]),
@@ -145,7 +150,7 @@ else:
                 "Przepracowane (h)": worked_hours.get(project["project_id"]),
             }
         )
-    st.dataframe(rows, hide_index=True, width="stretch")
+    st.dataframe(rows, hide_index=True, width="stretch", column_config=DATE_COLUMNS)
     st.caption("Przepracowane godziny widzi ADMIN i kierownik danego projektu.")
 
 # Tabela moich zadań
@@ -160,8 +165,8 @@ else:
                 "Zadanie": f"#{task['task_id']} {task['title']}",
                 "Projekt": project_names[task["project_id"]],
                 "Status": label(TASK_STATUS_LABELS, task["status"]),
-                "Termin": task["deadline"],
+                "Termin": date.fromisoformat(task["deadline"]),
                 "Estymacja (h)": number_or_zero(task["estimated_hours"]),
             }
         )
-    st.dataframe(rows, hide_index=True, width="stretch")
+    st.dataframe(rows, hide_index=True, width="stretch", column_config=DATE_COLUMNS)

@@ -2,6 +2,10 @@ import streamlit as st
 from services import api_client
 from services.api_client import ApiError, SessionExpiredError, clear_session
 
+DATE_FORMAT = "DD.MM.YYYY"
+DATE_COLUMN = st.column_config.DateColumn(format=DATE_FORMAT)
+DATE_COLUMNS = {"Data": DATE_COLUMN, "Start": DATE_COLUMN, "Termin": DATE_COLUMN}
+
 SYSTEM_ROLE_LABELS = {
     "ADMIN": "Administrator",
     "PM": "Kierownik projektu",
@@ -88,6 +92,31 @@ def filter_selectbox(place, title, names, all_text, key=None):
         options[value] = names[value]
     return place.selectbox(title, list(options), format_func=options.get, key=key)
 
+def clickable_table(rows, ids, key):
+    """Tabela, w której można kliknąć wiersz. Zwraca ID ostatnio klikniętego wiersza albo None.
+
+    ids to lista ID w tej samej kolejności co rows.
+    """
+    # ID w kluczu: gdy lista się zmieni, stare kliknięcie nie wskaże innego wiersza.
+    table_key = key
+    for item_id in ids:
+        table_key = table_key + f"_{item_id}"
+    table = st.dataframe(
+        rows,
+        hide_index=True,
+        width="stretch",
+        column_config=DATE_COLUMNS,
+        key=table_key,
+        on_select="rerun",
+        selection_mode="single-cell",
+    )
+    selected_key = key + "_selected"
+    cells = table["selection"]["cells"]
+    if len(cells) > 0:
+        row_number = cells[0][0]
+        st.session_state[selected_key] = ids[row_number]
+    return st.session_state.get(selected_key)
+
 def changed_fields(original, edited):
     """Zwraca tylko pola, których wartość różni się od oryginału (do zapytania PATCH)."""
     changes = {}
@@ -138,6 +167,16 @@ def save(method, path, data, message):
         return
     flash_success(message)
     st.rerun()
+
+@st.dialog("Usuwanie")
+def confirm_delete(question, path, message):
+    """Okno z pytaniem. Usuwa (DELETE) dopiero po kliknięciu „Tak, usuń”."""
+    st.write(question)
+    yes_column, no_column = st.columns(2)
+    if yes_column.button("Tak, usuń", type="primary", width="stretch"):
+        save("DELETE", path, None, message)
+    if no_column.button("Anuluj", width="stretch"):
+        st.rerun()
 
 def save_changes(path, original, edited, message):
     """Zapisuje (PATCH) tylko zmienione pola; gdy nic się nie zmieniło, mówi o tym."""

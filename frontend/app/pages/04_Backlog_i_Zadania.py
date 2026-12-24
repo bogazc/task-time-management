@@ -2,7 +2,11 @@ from datetime import date
 import streamlit as st
 from components.auth_guard import require_login, require_roles
 from components.ui import (
+    DATE_COLUMNS,
+    DATE_FORMAT,
     TASK_STATUS_LABELS,
+    clickable_table,
+    confirm_delete,
     filter_selectbox,
     label,
     number_or_zero,
@@ -18,7 +22,13 @@ from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
 
 NO_EMPLOYEE = 0  
-TASK_STATUSES = list(TASK_STATUS_LABELS)
+STATUS_HINTS = {
+    "BACKLOG": "Nikt jeszcze nie zajął się tym zadaniem.",
+    "TODO": "Zadanie ma wykonawcę i czeka na rozpoczęcie.",
+    "IN_PROGRESS": "Wykonawca pracuje nad zadaniem.",
+    "REVIEW": "Zadanie jest gotowe i czeka na zatwierdzenie.",
+    "DONE": "Zadanie jest zakończone.",
+}
 
 user = require_login()
 require_roles(user, [ROLE_ADMIN, ROLE_PM], "Zadania są dostępne dla kadry zarządzającej.")
@@ -71,8 +81,8 @@ def task_row(task):
         "Status": label(TASK_STATUS_LABELS, task["status"]),
         "Technologia": label(technology_names, task["required_technology_id"]),
         "Wykonawcy": employees_text(task["employee_ids"]),
-        "Start": task["start_date"],
-        "Termin": task["deadline"],
+        "Start": date.fromisoformat(task["start_date"]),
+        "Termin": date.fromisoformat(task["deadline"]),
         "Estymacja (h)": number_or_zero(task["estimated_hours"]),
     }
 
@@ -82,24 +92,24 @@ def sum_hours(task_list):
         total = total + number_or_zero(task["estimated_hours"])
     return total
 
-def next_statuses(status):
-    position = TASK_STATUSES.index(status)
-    return TASK_STATUSES[position : position + 2]
+def status_after_save(status, employee_ids):
+    """Zadanie z backlogu, które dostało wykonawcę, przechodzi do „Do zrobienia”."""
+    if status == "BACKLOG" and len(employee_ids) > 0:
+        return "TODO"
+    return status
 
-def task_fields(task, statuses):
+def task_fields(task):
     title = st.text_input("Tytuł", task["title"])
     description = st.text_area("Opis", task["description"])
+    placeholder = "Wybierz osoby"
+    if len(member_names) == 0:
+        placeholder = "Najpierw dodaj osoby do zespołu"
     employee_ids = st.multiselect(
         "Wykonawcy (członkowie zespołu)",
         list(member_names),
         default=task["employee_ids"],
         format_func=member_names.get,
-    )
-    status = st.selectbox(
-        "Status",
-        statuses,
-        index=statuses.index(task["status"]),
-        format_func=TASK_STATUS_LABELS.get,
+        placeholder=placeholder,
     )
     technology_ids = list(technology_names)
     technology_id = st.selectbox(
@@ -108,14 +118,21 @@ def task_fields(task, statuses):
         index=technology_ids.index(task["required_technology_id"]),
         format_func=technology_names.get,
     )
-    start = st.date_input("Data rozpoczęcia", date.fromisoformat(task["start_date"]))
-    deadline = st.date_input("Termin", date.fromisoformat(task["deadline"]))
-    hours = st.number_input("Estymacja (h)", min_value=0.0, step=1.0, value=task["estimated_hours"])
+    column_start, column_deadline, column_hours = st.columns(3)
+    start = column_start.date_input(
+        "Data rozpoczęcia", date.fromisoformat(task["start_date"]), format=DATE_FORMAT
+    )
+    deadline = column_deadline.date_input(
+        "Termin", date.fromisoformat(task["deadline"]), format=DATE_FORMAT
+    )
+    hours = column_hours.number_input(
+        "Estymacja (h)", min_value=0.0, step=1.0, value=task["estimated_hours"]
+    )
     return {
         "title": title,
         "description": description,
         "employee_ids": sorted(employee_ids),
-        "status": status,
+        "status": status_after_save(task["status"], employee_ids),
         "required_technology_id": technology_id,
         "start_date": start.isoformat(),
         "deadline": deadline.isoformat(),
@@ -135,6 +152,8 @@ filter_employee = filter_selectbox(
 )
 
 rows = []
+shown_ids = []
+task_id = None
 for task in tasks:
     if filter_status is not None and task["status"] != filter_status:
         continue
@@ -144,23 +163,29 @@ for task in tasks:
     elif filter_employee is not None and filter_employee not in task["employee_ids"]:
         continue
     rows.append(task_row(task))
+    shown_ids.append(task["task_id"])
 if len(rows) == 0:
     st.caption("Brak zadań.")
 else:
-    st.dataframe(rows, hide_index=True, width="stretch")
+    st.caption("Kliknij zadanie w tabeli, aby je edytować.")
+    task_id = clickable_table(rows, shown_ids, "tasks")
 
 main_tasks = []
 for task in tasks:
     if task["parent_task_id"] is None:
         main_tasks.append(task)
 project_hours = number_or_zero(project["estimated_hours"])
+project_start = date.fromisoformat(project["start_date"])
+project_deadline = date.fromisoformat(project["deadline"])
 st.caption(
     f"Suma estymacji zadań: {sum_hours(main_tasks):g} h, estymacja projektu: {project_hours:g} h. "
-    f"Daty zadań muszą mieścić się w projekcie: {project['start_date']} – {project['deadline']}."
+    f"Daty zadań muszą mieścić się w projekcie: "
+    f"{project_start:%d.%m.%Y} – {project_deadline:%d.%m.%Y}."
 )
 
 # Dodawanie zadania głównego
 with st.expander("Dodaj zadanie"):
+    st.caption("Zadanie bez wykonawcy trafi do backlogu i zespół będzie mógł je pobrać.")
     default_start = date.today().isoformat()
     if default_start < project["start_date"] or default_start > project["deadline"]:
         default_start = project["start_date"]
@@ -175,28 +200,27 @@ with st.expander("Dodaj zadanie"):
         "estimated_hours": 0.0,
     }
     with st.form(f"add_task_{project_id}", clear_on_submit=True):
-        new_task = task_fields(empty_task, TASK_STATUSES)
+        new_task = task_fields(empty_task)
         if st.form_submit_button("Dodaj", type="primary"):
             message = f"Dodano zadanie {new_task['title']}."
             save("POST", f"/projects/{project_id}/tasks", new_task, message)
 
-if len(tasks) == 0:
-    st.stop()
-
-st.divider()
-task_labels = {}
-for task in tasks:
-    text = f"#{task['task_id']} {task['title']}"
-    if task["parent_task_id"] is not None:
-        text = text + f" (podzadanie #{task['parent_task_id']})"
-    task_labels[task["task_id"]] = text
-
-task_id = st.selectbox(
-    "Zadanie", list(task_labels), format_func=task_labels.get, key=f"task_{project_id}"
-)
+# Wybrane zadanie
 task = reference.find_by_id(tasks, "task_id", task_id)
+if task is None:
+    st.stop()
+st.subheader(f"#{task_id} {task['title']}")
+status_name = TASK_STATUS_LABELS[task["status"]]
+st.write(f"Status: **{status_name}**. {STATUS_HINTS[task['status']]}")
+approve_key = f"approve_{task_id}"
+if task["status"] == "REVIEW" and st.button("Zatwierdź", type="primary", key=approve_key):
+    message = f"Zatwierdzono zadanie {task['title']}."
+    save("PATCH", f"/tasks/{task_id}", {"status": "DONE"}, message)
 
-tab_data, tab_subtasks = st.tabs(["Dane zadania", "Podzadania"])
+# key i on_change: po zapisie zostaje otwarta ta sama zakładka
+tab_data, tab_subtasks = st.tabs(
+    ["Dane zadania", "Podzadania"], key=f"task_tabs_{task_id}", on_change="rerun"
+)
 
 # Zakładka: Dane zadania
 with tab_data:
@@ -205,14 +229,17 @@ with tab_data:
     original["description"] = text_or_empty(task["description"])
     original["estimated_hours"] = number_or_zero(task["estimated_hours"])
 
-    st.caption("Status można zmienić tylko o jeden krok do przodu, bez cofania.")
     with st.form(f"edit_task_{task_id}"):
-        edited = task_fields(original, next_statuses(task["status"]))
+        edited = task_fields(original)
         if st.form_submit_button("Zapisz", type="primary"):
             save_changes(f"/tasks/{task_id}", original, edited, "Zapisano zmiany zadania.")
 
     if st.button("Usuń zadanie", key=f"remove_task_{task_id}"):
-        save("DELETE", f"/tasks/{task_id}", None, f"Usunięto zadanie {task['title']}.")
+        confirm_delete(
+            f"Czy na pewno chcesz usunąć zadanie #{task_id} {task['title']}?",
+            f"/tasks/{task_id}",
+            f"Usunięto zadanie {task['title']}.",
+        )
 
 with tab_subtasks:
     if task["parent_task_id"] is not None:
@@ -227,7 +254,7 @@ with tab_subtasks:
         if len(rows) == 0:
             st.caption("Brak podzadań.")
         else:
-            st.dataframe(rows, hide_index=True, width="stretch")
+            st.dataframe(rows, hide_index=True, width="stretch", column_config=DATE_COLUMNS)
 
         free_hours = original["estimated_hours"] - sum_hours(subtasks)
         st.caption(f"Do rozdzielenia zostało {free_hours:g} h.")
@@ -244,7 +271,7 @@ with tab_subtasks:
                 "estimated_hours": 0.0,
             }
             with st.form(f"add_subtask_{task_id}", clear_on_submit=True):
-                new_subtask = task_fields(empty_subtask, TASK_STATUSES)
+                new_subtask = task_fields(empty_subtask)
                 if st.form_submit_button("Dodaj podzadanie", type="primary"):
                     message = f"Dodano podzadanie {new_subtask['title']}."
                     save("POST", f"/tasks/{task_id}/subtasks", new_subtask, message)
