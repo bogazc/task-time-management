@@ -1,5 +1,5 @@
 import streamlit as st
-from components.auth_guard import require_login, require_roles
+from components.auth_guard import require_login
 from components.ui import (
     TASK_STATUS_LABELS,
     filter_selectbox,
@@ -12,20 +12,28 @@ from components.ui import (
 )
 from services import api_client, reference
 from services.api_client import ApiError
-from services.session import ROLE_ANALYST, ROLE_DEVELOPER, ROLE_TESTER
+from services.session import ROLE_ADMIN, ROLE_PM
 
 TASK_STATUSES = list(TASK_STATUS_LABELS)
 
 user = require_login()
-require_roles(
-    user, [ROLE_DEVELOPER, ROLE_ANALYST, ROLE_TESTER], "Ta strona jest dla wykonawców zadań."
-)
-page_header("Moje zadania", "Zadania przypisane do mnie i wolne zadania w moich projektach")
+is_manager = user.role == ROLE_ADMIN or user.role == ROLE_PM
+page_header("Moje zadania", "Zadania przypisane do mnie")
 show_flash()
 
+my_tasks = []
+free_tasks = []
+project_names = {}
 try:
-    my_tasks = api_client.get_all("/me/tasks")
-    free_tasks = api_client.get_all("/me/tasks/available")
+    if is_manager:
+        project_names = reference.names_by_id(reference.projects(), "project_id", "name")
+        for project_id in project_names:
+            for task in api_client.get_all(f"/projects/{project_id}/tasks"):
+                if user.employee_id in task["employee_ids"]:
+                    my_tasks.append(task)
+    else:
+        my_tasks = api_client.get_all("/me/tasks")
+        free_tasks = api_client.get_all("/me/tasks/available")
 except ApiError as error:
     stop_on_api_error(error)
 
@@ -38,7 +46,7 @@ def task_row(task):
         "ID": task["task_id"],
         "Zadanie": task["title"],
         "Zadanie główne": parent,
-        "Projekt": f"Projekt #{task['project_id']}",
+        "Projekt": project_names.get(task["project_id"], f"Projekt #{task['project_id']}"),
         "Status": label(TASK_STATUS_LABELS, task["status"]),
         "Start": task["start_date"],
         "Termin": task["deadline"],
@@ -51,7 +59,10 @@ def show_description(task):
     else:
         st.text(task["description"])
 
-tab_my, tab_free = st.tabs(["Moje zadania", "Wolne zadania"])
+if is_manager:
+    tab_my = st.container()
+else:
+    tab_my, tab_free = st.tabs(["Moje zadania", "Wolne zadania"])
 
 # Zakładka: Moje zadania
 with tab_my:
@@ -90,8 +101,15 @@ with tab_my:
         button_key = f"status_{task_id}_{next_status}"
         if st.button(f"Zmień na: {next_name}", type="primary", key=button_key):
             message = f"Zmieniono status zadania {task['title']} na: {next_name}."
-            save("PATCH", f"/me/tasks/{task_id}/status", {"status": next_status}, message)
+            if is_manager:
+                path = f"/tasks/{task_id}"
+            else:
+                path = f"/me/tasks/{task_id}/status"
+            save("PATCH", path, {"status": next_status}, message)
         st.caption("Statusu nie można cofnąć.")
+
+if is_manager:
+    st.stop()
 
 # Zakładka: Wolne zadania
 with tab_free:

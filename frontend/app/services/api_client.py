@@ -131,6 +131,9 @@ DETAIL_TRANSLATIONS = {
     ),
     "You can only update your own time logs": "Możesz poprawiać tylko swoje wpisy.",
     "You can only delete your own time logs": "Możesz usuwać tylko swoje wpisy.",
+    "Report start date must not be after its end": (
+        "Data początkowa nie może być późniejsza niż końcowa."
+    ),
     "Time log not found": "Nie znaleziono wpisu czasu pracy.",
     "Work description must not be empty": "Pole nie może być puste.",
 }

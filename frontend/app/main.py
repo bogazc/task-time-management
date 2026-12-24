@@ -108,7 +108,7 @@ PAGES = [
         "file": "pages/04_Moje_Zadania.py",
         "title": "Moje zadania",
         "icon": ":material/task_alt:",
-        "roles": WORKERS,
+        "roles": ALL_ROLES,
     },
     {
         "section": "Moduły",
@@ -122,6 +122,13 @@ PAGES = [
         "file": "pages/06_Technologie_i_Kadry.py",
         "title": "Technologie i Kadry",
         "icon": ":material/badge:",
+        "roles": MANAGERS,
+    },
+    {
+        "section": "Moduły",
+        "file": "pages/07_Raporty_i_Budzet.py",
+        "title": "Raporty i budżet",
+        "icon": ":material/bar_chart:",
         "roles": MANAGERS,
     },
 ]

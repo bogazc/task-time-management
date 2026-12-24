@@ -8,7 +8,6 @@ from components.ui import (
     number_or_zero,
     page_header,
     stop_on_api_error,
-    todo_backend,
 )
 from services import api_client, reference
 from services.api_client import ApiError
@@ -70,12 +69,16 @@ try:
     clients = reference.clients()
     projects = []  
     tasks_by_project = {}  
+    worked_hours = {}
     for project in reference.projects():
         if project["status"] == "COMPLETED":
             continue
         projects.append(project)
         project_id = project["project_id"]
         tasks_by_project[project_id] = api_client.get_all(f"/projects/{project_id}/tasks")
+        if user.is_admin or project["manager_id"] == user.employee_id:
+            report = api_client.get(f"/reports/projects/{project_id}")
+            worked_hours[project_id] = number_or_zero(report["actual_hours"])
 except ApiError as error:
     stop_on_api_error(error)
 
@@ -139,10 +142,11 @@ else:
                 "Zadania zrobione": f"{done_tasks} / {main_tasks}",
                 "Estymacja projektu (h)": number_or_zero(project["estimated_hours"]),
                 "Suma estymacji zadań (h)": task_hours,
+                "Przepracowane (h)": worked_hours.get(project["project_id"]),
             }
         )
     st.dataframe(rows, hide_index=True, width="stretch")
-    todo_backend("Czas pracy")
+    st.caption("Przepracowane godziny widzi ADMIN i kierownik danego projektu.")
 
 # Tabela moich zadań
 st.subheader("Moje zadania")
