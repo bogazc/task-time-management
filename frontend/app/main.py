@@ -112,6 +112,13 @@ PAGES = [
     },
     {
         "section": "Moduły",
+        "file": "pages/05_Ewidencja_Czasu.py",
+        "title": "Ewidencja czasu",
+        "icon": ":material/timer:",
+        "roles": ALL_ROLES,
+    },
+    {
+        "section": "Moduły",
         "file": "pages/06_Technologie_i_Kadry.py",
         "title": "Technologie i Kadry",
         "icon": ":material/badge:",

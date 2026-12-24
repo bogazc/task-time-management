@@ -126,6 +126,13 @@ DETAIL_TRANSLATIONS = {
         "Zadanie może pobrać tylko członek zespołu projektu."
     ),
     "You can only update tasks assigned to you": "To zadanie nie jest już przypisane do Ciebie.",
+    "You can only log time for tasks assigned to you": (
+        "Czas można wpisać tylko do zadania przypisanego do Ciebie."
+    ),
+    "You can only update your own time logs": "Możesz poprawiać tylko swoje wpisy.",
+    "You can only delete your own time logs": "Możesz usuwać tylko swoje wpisy.",
+    "Time log not found": "Nie znaleziono wpisu czasu pracy.",
+    "Work description must not be empty": "Pole nie może być puste.",
 }
 
 # Nazwy pól używane w komunikatach o błędach walidacji.
@@ -163,6 +170,10 @@ FIELD_LABELS = {
     "title": "Tytuł",
     "employee_ids": "Wykonawcy",
     "required_technology_id": "Wymagana technologia",
+    "task_id": "Zadanie",
+    "work_date": "Data pracy",
+    "hours_spent": "Godziny",
+    "work_description": "Opis pracy",
 }
 
 class ApiError(Exception):

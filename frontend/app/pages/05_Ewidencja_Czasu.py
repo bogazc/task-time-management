@@ -1,0 +1,130 @@
+from datetime import date
+import streamlit as st
+from components.auth_guard import require_login
+from components.ui import (
+    number_or_zero,
+    page_header,
+    save,
+    save_changes,
+    show_flash,
+    stop_on_api_error,
+)
+from services import api_client, reference
+from services.api_client import ApiError
+from services.session import ROLE_ADMIN, ROLE_PM
+
+user = require_login()
+is_manager = user.role == ROLE_ADMIN or user.role == ROLE_PM
+today = date.today()
+page_header("Ewidencja czasu", "Godziny przepracowane nad zadaniami")
+show_flash()
+
+def titles_with_id(tasks):
+    titles = {}
+    for task in tasks:
+        titles[task["task_id"]] = f"#{task['task_id']} {task['title']}"
+    return titles
+
+def log_fields(log):
+    log_date = date.fromisoformat(log["work_date"])
+    last_date = today
+    if log_date > today:
+        last_date = log_date
+    work_date = st.date_input("Data pracy", log_date, max_value=last_date)
+    hours = st.number_input(
+        "Godziny", min_value=0.01, max_value=24.0, step=0.5, value=log["hours_spent"]
+    )
+    description = st.text_area("Opis pracy", log["work_description"])
+    return {
+        "work_date": work_date.isoformat(),
+        "hours_spent": round(hours, 2),
+        "work_description": description,
+    }
+
+# Pobranie zadań i wpisów: kierownik wybiera zadanie, wykonawca widzi swoje wpisy
+try:
+    if is_manager:
+        projects = reference.projects()
+        if len(projects) == 0:
+            st.caption("Brak projektów.")
+            st.stop()
+        project_names = reference.names_by_id(projects, "project_id", "name")
+        project_id = st.selectbox("Projekt", list(project_names), format_func=project_names.get)
+
+        tasks = api_client.get_all(f"/projects/{project_id}/tasks")
+        if len(tasks) == 0:
+            st.caption("Brak zadań w tym projekcie.")
+            st.stop()
+        task_titles = titles_with_id(tasks)
+        task_id = st.selectbox(
+            "Zadanie", list(task_titles), format_func=task_titles.get, key=f"task_{project_id}"
+        )
+        logs = api_client.get_all(f"/tasks/{task_id}/time-logs")
+        employee_names = reference.employee_names(reference.active_employees())
+    else:
+        task_titles = titles_with_id(api_client.get_all("/me/tasks"))
+        logs = api_client.get_all("/me/time-logs")
+        employee_names = {user.employee_id: user.display_name}
+except ApiError as error:
+    stop_on_api_error(error)
+
+# Dodawanie wpisu (tylko wykonawca)
+if not is_manager:
+    with st.expander("Dodaj wpis"):
+        if len(task_titles) == 0:
+            st.caption("Nie masz przypisanych zadań.")
+        else:
+            empty_log = {"work_date": today.isoformat(), "hours_spent": 1.0, "work_description": ""}
+            with st.form("add_log", clear_on_submit=True):
+                task_id = st.selectbox("Zadanie", list(task_titles), format_func=task_titles.get)
+                new_log = log_fields(empty_log)
+                new_log["task_id"] = task_id
+                if st.form_submit_button("Dodaj", type="primary"):
+                    save("POST", "/me/time-logs", new_log, "Dodano wpis czasu pracy.")
+
+# Lista wpisów
+rows = []
+log_labels = {}
+total_hours = 0.0
+for log in logs:
+    hours = number_or_zero(log["hours_spent"])
+    total_hours = total_hours + hours
+    task_title = task_titles.get(log["task_id"], f"Zadanie #{log['task_id']}")
+    employee_id = log["employee_id"]
+    employee_name = employee_names.get(employee_id, f"Pracownik #{employee_id}")
+    rows.append(
+        {
+            "Data": log["work_date"],
+            "Pracownik": employee_name,
+            "Zadanie": task_title,
+            "Godziny": hours,
+            "Opis pracy": log["work_description"],
+        }
+    )
+    log_labels[log["time_log_id"]] = (
+        f"{log['work_date']}, {employee_name}, {task_title}, {hours:g} h"
+    )
+
+st.subheader("Wpisy czasu pracy")
+if len(logs) == 0:
+    st.caption("Brak wpisów.")
+    st.stop()
+st.dataframe(rows, hide_index=True, width="stretch")
+st.caption(f"Razem: {total_hours:g} h")
+
+# Poprawianie i usuwanie wpisu
+with st.expander("Popraw lub usuń wpis"):
+    log_id = st.selectbox(
+        "Wpis", list(log_labels), format_func=log_labels.get, key="time_log"
+    )
+    log = reference.find_by_id(logs, "time_log_id", log_id)
+    original = log.copy()
+    original["hours_spent"] = number_or_zero(log["hours_spent"])
+
+    with st.form(f"edit_log_{log_id}"):
+        edited = log_fields(original)
+        if st.form_submit_button("Zapisz", type="primary"):
+            save_changes(f"/time-logs/{log_id}", original, edited, "Zapisano zmiany wpisu.")
+
+    if st.button("Usuń wpis", key=f"remove_log_{log_id}"):
+        save("DELETE", f"/time-logs/{log_id}", None, "Usunięto wpis czasu pracy.")
