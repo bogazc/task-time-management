@@ -77,7 +77,7 @@ BEGIN
     FROM project_members pm
     JOIN projects p ON p.project_id = pm.project_id
     WHERE pm.employee_id = NEW.employee_id
-      AND pm.project_id <> NEW.project_id
+      AND pm.project_id != NEW.project_id
       AND p.status IN ('PLANNING', 'IN_PROGRESS');
 
     IF suma + NEW.allocation_percentage > 100
@@ -114,8 +114,51 @@ INSERT INTO project_members (project_id, employee_id, project_role, allocation_p
 VALUES (1, 74, 'ANALYST', 20);
 -- 6.8
 -- 6.8.1
+SELECT tablename, indexname
+FROM pg_indexes
+WHERE schemaname = 'public'
+ORDER BY tablename, indexname;
 -- 6.8.3
+-- Z1: wpisy pracownika od poczatku pazdziernika 2026
+EXPLAIN ANALYZE
+SELECT * FROM time_logs
+WHERE employee_id = 48 AND work_date >= '2026-10-01';
+
+-- Z2: wpisy do jednego zadania
+EXPLAIN ANALYZE
+SELECT tl.work_date, tl.hours_spent, e.last_name
+FROM time_logs tl
+JOIN employees e ON e.employee_id = tl.employee_id
+WHERE tl.task_id = 100;
+
+-- Z3: wpisy z jednego dnia
+EXPLAIN ANALYZE
+SELECT * FROM time_logs
+WHERE work_date = '2026-11-20';
+
+-- Z4: 20 najnowszych wpisow
+EXPLAIN ANALYZE
+SELECT * FROM time_logs
+ORDER BY work_date DESC
+LIMIT 20;
+
+-- Z5: suma godzin kazdego pracownika od poczatku 2026 roku
+EXPLAIN ANALYZE
+SELECT employee_id, SUM(hours_spent)
+FROM time_logs
+WHERE work_date >= '2026-01-01'
+GROUP BY employee_id;
 -- 6.8.5
+-- Selektywność
+SELECT COUNT(DISTINCT employee_id) AS pracownicy,
+       COUNT(DISTINCT task_id) AS zadania,
+       COUNT(DISTINCT work_date) AS daty
+FROM time_logs;
+-- Tworzenie indeksów
+CREATE INDEX idx_time_logs_employee_date ON time_logs (employee_id, work_date);
+CREATE INDEX idx_time_logs_task ON time_logs (task_id);
+CREATE INDEX idx_time_logs_date ON time_logs (work_date);
+ANALYZE time_logs;
 -- 6.9
 -- 6.9.2
 -- 6.9.3
