@@ -4,7 +4,13 @@ from services.api_client import ApiError, SessionExpiredError, clear_session
 
 DATE_FORMAT = "DD.MM.YYYY"
 DATE_COLUMN = st.column_config.DateColumn(format=DATE_FORMAT)
-DATE_COLUMNS = {"Data": DATE_COLUMN, "Start": DATE_COLUMN, "Termin": DATE_COLUMN}
+DATETIME_COLUMN = st.column_config.DatetimeColumn(format="DD.MM.YYYY HH:mm")
+DATE_COLUMNS = {
+    "Data": DATE_COLUMN,
+    "Start": DATE_COLUMN,
+    "Termin": DATE_COLUMN,
+    "Data i godzina": DATETIME_COLUMN,
+}
 
 SYSTEM_ROLE_LABELS = {
     "ADMIN": "Administrator",

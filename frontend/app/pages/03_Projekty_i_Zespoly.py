@@ -10,19 +10,37 @@ from components.ui import (
     clickable_table,
     confirm_delete,
     filter_selectbox,
+    flash_success,
     label,
     number_or_zero,
     page_header,
     save,
     save_changes,
+    show_api_error,
     show_flash,
     stop_on_api_error,
     text_or_empty,
-    todo_backend,
 )
 from services import api_client, reference
 from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
+
+STATUS_HINTS = {
+    "PLANNING": "Zbierz zespół, dodaj zadania i rozpocznij projekt.",
+    "IN_PROGRESS": "Zespół pracuje nad zadaniami.",
+    "ON_HOLD": "Prace są przerwane do czasu wznowienia.",
+    "COMPLETED": "Wszystkie prace są zakończone.",
+}
+# Możliwe kroki: nazwa przycisku i status, który ustawia
+NEXT_STEPS = {
+    "PLANNING": [{"button": "Rozpocznij", "status": "IN_PROGRESS"}],
+    "IN_PROGRESS": [
+        {"button": "Wstrzymaj", "status": "ON_HOLD"},
+        {"button": "Zakończ", "status": "COMPLETED"},
+    ],
+    "ON_HOLD": [{"button": "Wznów", "status": "IN_PROGRESS"}],
+    "COMPLETED": [{"button": "Wznów", "status": "IN_PROGRESS"}],
+}
 
 user = require_login()
 require_roles(user, [ROLE_ADMIN, ROLE_PM], "Projekty są dostępne dla kadry zarządzającej.")
@@ -40,7 +58,6 @@ except ApiError as error:
 client_names = reference.names_by_id(clients, "client_id", "company_name")
 employee_names = reference.employee_names(employees)
 tech_names = reference.names_by_id(technologies, "technology_id", "name")
-project_statuses = list(PROJECT_STATUS_LABELS)
 complexities = list(COMPLEXITY_LABELS)
 project_roles = list(PROJECT_ROLE_LABELS)
 
@@ -57,6 +74,32 @@ def position_in_list(items, value):
     if value in items:
         return items.index(value)
     return 0
+
+
+def wanted_skills_text(employee, wanted_ids):
+    """Poziomy pracownika tylko w wybranych technologiach, np. "Python 4, React 3"."""
+    parts = []
+    for skill in employee["skills"]:
+        if skill["technology_id"] in wanted_ids:
+            parts.append(f"{tech_names[skill['technology_id']]} {skill['proficiency_level']}")
+    return ", ".join(parts)
+
+
+def add_project(new_project):
+    """Dodaje projekt; klient ze statusem „Lead” staje się wtedy aktywny."""
+    try:
+        api_client.request("POST", "/projects", json=new_project)
+    except ApiError as error:
+        show_api_error(error)
+        return
+    message = f"Dodano projekt {new_project['name']}."
+    client = reference.find_by_id(clients, "client_id", new_project["client_id"])
+    if client["status"] == "LEAD":
+        message = f"{message} Klient {client['company_name']} jest teraz aktywny."
+        save("PATCH", f"/clients/{client['client_id']}", {"status": "ACTIVE"}, message)
+    else:
+        flash_success(message)
+        st.rerun()
 
 
 # Lista projektów
@@ -105,6 +148,7 @@ for client in clients:
 managers = list(employee_names)
 
 with st.expander("Dodaj projekt"):
+    st.caption("Nowy projekt ma status „Planowanie”.")
     if len(active_client_ids) == 0:
         st.caption("Najpierw dodaj aktywnego klienta na stronie Klienci i CRM.")
     else:
@@ -123,15 +167,11 @@ with st.expander("Dodaj projekt"):
             complexity = column1.selectbox(
                 "Złożoność", complexities, format_func=COMPLEXITY_LABELS.get
             )
-            status = column2.selectbox(
-                "Status", project_statuses, format_func=PROJECT_STATUS_LABELS.get
-            )
-            column3, column4, column5 = st.columns(3)
-            start = column3.date_input("Data rozpoczęcia", date.today(), format=DATE_FORMAT)
-            deadline = column4.date_input(
+            hours = column2.number_input("Estymacja (h)", min_value=0.0, step=10.0)
+            start = column1.date_input("Data rozpoczęcia", date.today(), format=DATE_FORMAT)
+            deadline = column2.date_input(
                 "Termin", date.today() + timedelta(days=30), format=DATE_FORMAT
             )
-            hours = column5.number_input("Estymacja (h)", min_value=0.0, step=10.0)
             if st.form_submit_button("Dodaj", type="primary"):
                 new_project = {
                     "name": name,
@@ -142,15 +182,49 @@ with st.expander("Dodaj projekt"):
                     "estimated_hours": hours,
                     "start_date": start.isoformat(),
                     "deadline": deadline.isoformat(),
-                    "status": status,
                 }
-                save("POST", "/projects", new_project, f"Dodano projekt {name}.")
+                add_project(new_project)
 
 # Szczegóły klikniętego projektu
 project = reference.find_by_id(projects, "project_id", project_id)
 if project is None:
     st.stop()
 st.subheader(project["name"])
+status_name = PROJECT_STATUS_LABELS[project["status"]]
+st.write(f"Status: **{status_name}**. {STATUS_HINTS[project['status']]}")
+
+# Zmiana statusu; zakończyć można tylko projekt bez otwartych zadań
+open_tasks = 0
+if project["status"] == "IN_PROGRESS":
+    try:
+        for task in api_client.get_all(f"/projects/{project_id}/tasks"):
+            if task["status"] != "DONE":
+                open_tasks = open_tasks + 1
+    except ApiError as error:
+        stop_on_api_error(error)
+
+client = reference.find_by_id(clients, "client_id", project["client_id"])
+client_inactive = client["status"] == "INACTIVE"
+
+new_status = None
+with st.container(horizontal=True):
+    for step in NEXT_STEPS[project["status"]]:
+        blocked = False
+        if step["status"] == "COMPLETED" and open_tasks > 0:
+            blocked = True
+        if step["status"] == "IN_PROGRESS" and client_inactive:
+            blocked = True
+        step_key = f"step_{project_id}_{project['status']}_{step['status']}"
+        if st.button(step["button"], key=step_key, disabled=blocked) and not blocked:
+            new_status = step["status"]
+if open_tasks > 0:
+    st.caption(f"Projekt zakończysz, gdy wszystkie zadania będą zrobione. Otwarte: {open_tasks}.")
+if client_inactive:
+    st.caption("Klient jest nieaktywny. Przywróć go na stronie Klienci i CRM.")
+if new_status is not None:
+    new_name = PROJECT_STATUS_LABELS[new_status]
+    message = f"Projekt {project['name']} ma teraz status: {new_name}."
+    save("PATCH", f"/projects/{project_id}", {"status": new_status}, message)
 
 # key i on_change: po zapisie zostaje otwarta ta sama zakładka
 tab_data, tab_team, tab_tech = st.tabs(
@@ -188,21 +262,14 @@ with tab_data:
             index=complexities.index(project["complexity_level"]),
             format_func=COMPLEXITY_LABELS.get,
         )
-        status = column2.selectbox(
-            "Status",
-            project_statuses,
-            index=project_statuses.index(project["status"]),
-            format_func=PROJECT_STATUS_LABELS.get,
+        hours = column2.number_input(
+            "Estymacja (h)", min_value=0.0, step=10.0, value=original["estimated_hours"]
         )
-        column3, column4, column5 = st.columns(3)
-        start = column3.date_input(
+        start = column1.date_input(
             "Data rozpoczęcia", date.fromisoformat(project["start_date"]), format=DATE_FORMAT
         )
-        deadline = column4.date_input(
+        deadline = column2.date_input(
             "Termin", date.fromisoformat(project["deadline"]), format=DATE_FORMAT
-        )
-        hours = column5.number_input(
-            "Estymacja (h)", min_value=0.0, step=10.0, value=original["estimated_hours"]
         )
         if st.form_submit_button("Zapisz", type="primary"):
             edited = {
@@ -214,7 +281,6 @@ with tab_data:
                 "estimated_hours": hours,
                 "start_date": start.isoformat(),
                 "deadline": deadline.isoformat(),
-                "status": status,
             }
             save_changes(f"/projects/{project_id}", original, edited, "Zapisano zmiany projektu.")
 
@@ -244,7 +310,6 @@ with tab_team:
     else:
         st.caption("Kliknij osobę w tabeli, aby ją edytować albo usunąć z zespołu.")
         member_id = clickable_table(rows, member_ids, f"members_{project_id}")
-    todo_backend("Dobór kompetencji")
 
     # Kandydaci: aktywni pracownicy spoza zespołu, z informacją, ile procent już mają zajęte.
     candidate_names = {}
@@ -256,7 +321,45 @@ with tab_team:
     with st.expander("Dodaj do zespołu"):
         if len(candidate_names) == 0:
             st.caption("Wszyscy aktywni pracownicy są już w zespole.")
-        else:
+
+        # Wybrane kompetencje zawężają listę osób w formularzu
+        column_skills, column_level = st.columns([3, 1])
+        wanted_ids = column_skills.multiselect(
+            "Potrzebne kompetencje",
+            list(tech_names),
+            format_func=tech_names.get,
+            placeholder="Dowolne",
+            key=f"wanted_skills_{project_id}",
+        )
+        min_level = column_level.number_input(
+            "Minimalny poziom", min_value=1, max_value=5, key=f"min_level_{project_id}"
+        )
+        if len(wanted_ids) > 0:
+            try:
+                filters = {"technology_ids": wanted_ids, "min_proficiency": min_level}
+                found = api_client.get_all("/employees/competency-search", filters)
+            except ApiError as error:
+                stop_on_api_error(error)
+            rows = []
+            matching_names = {}
+            for employee in found:
+                employee_id = employee["employee_id"]
+                if employee_id in candidate_names:
+                    matching_names[employee_id] = candidate_names[employee_id]
+                    rows.append(
+                        {
+                            "Pracownik": reference.person_name(employee),
+                            "Kompetencje": wanted_skills_text(employee, wanted_ids),
+                            "Zajęty (%)": allocation.get(employee_id, 0),
+                        }
+                    )
+            candidate_names = matching_names
+            if len(rows) == 0:
+                st.caption("Nikt spoza zespołu nie ma tych kompetencji na wybranym poziomie.")
+            else:
+                st.dataframe(rows, hide_index=True, width="stretch")
+
+        if len(candidate_names) > 0:
             with st.form(f"add_member_{project_id}"):
                 column1, column2, column3 = st.columns(3)
                 employee_id = column1.selectbox(

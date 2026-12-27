@@ -69,6 +69,9 @@ DETAIL_TRANSLATIONS = {
         "Ta technologia jest już w rekomendacjach projektu."
     ),
     "Project technology recommendation not found": "Nie znaleziono rekomendacji technologii.",
+    "Technology not found": "Nie znaleziono technologii.",
+    "Technology name must not be empty": "Pole nie może być puste.",
+    "A technology with this name already exists": "Technologia o tej nazwie już istnieje.",
     "Password must contain between 12 and 128 characters": "Hasło musi mieć od 12 do 128 znaków.",
     "Name must not be empty": "Pole nie może być puste.",
     "Each technology can only be assigned once": "Każdą technologię można przypisać raz.",
@@ -170,6 +173,8 @@ FIELD_LABELS = {
     "project_role": "Rola w projekcie",
     "allocation_percentage": "Alokacja (%)",
     "architect_notes": "Notatki architekta",
+    "category": "Kategoria",
+    "recommendation_guidelines": "Wytyczne",
     "title": "Tytuł",
     "employee_ids": "Wykonawcy",
     "required_technology_id": "Wymagana technologia",
@@ -195,6 +200,8 @@ def translate(message):
         return DETAIL_TRANSLATIONS[message]
     if message.startswith("Task status cannot transition"):
         return "Status zadania można zmienić tylko o jeden krok do przodu."
+    if message.startswith("Activating this project would exceed"):
+        return "Nie można wznowić projektu: ktoś z zespołu miałby ponad 100% alokacji."
     return message
 
 def format_validation_errors(errors):

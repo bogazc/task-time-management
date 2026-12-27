@@ -13,6 +13,7 @@ from components.ui import (
     show_api_error,
     show_flash,
     stop_on_api_error,
+    todo_backend,
 )
 from services import api_client, reference
 from services.api_client import ApiError
@@ -33,6 +34,7 @@ show_flash()
 
 my_tasks = []
 free_tasks = []
+my_logs = []
 project_names = {}
 try:
     if is_manager:
@@ -44,6 +46,7 @@ try:
     else:
         my_tasks = api_client.get_all("/me/tasks")
         free_tasks = api_client.get_all("/me/tasks/available")
+        my_logs = api_client.get_all("/me/time-logs")
 except ApiError as error:
     stop_on_api_error(error)
 
@@ -77,22 +80,19 @@ def change_status(task, message):
         path = f"/me/tasks/{task['task_id']}/status"
     save("PATCH", path, {"status": new_status}, message)
 
-def hand_over_with_hours(task, hours, description):
-    """Najpierw zmienia status, a potem dodaje wpis czasu pracy."""
-    try:
-        path = f"/me/tasks/{task['task_id']}/status"
-        api_client.request("PATCH", path, json={"status": "REVIEW"})
-    except ApiError as error:
-        show_api_error(error)
+def show_hours(task):
+    estimated = number_or_zero(task["estimated_hours"])
+    if is_manager:
+        st.write(f"Estymacja: **{estimated:g} h**")
+        todo_backend("Moje godziny")
         return
-    new_log = {
-        "task_id": task["task_id"],
-        "work_date": date.today().isoformat(),
-        "hours_spent": round(hours, 2),
-        "work_description": description,
-    }
-    message = f"Oddano do sprawdzenia zadanie {task['title']} i dodano {hours:g} h."
-    save("POST", "/me/time-logs", new_log, message)
+    my_hours = 0.0
+    for log in my_logs:
+        if log["task_id"] == task["task_id"]:
+            my_hours = my_hours + number_or_zero(log["hours_spent"])
+    st.write(f"Estymacja: **{estimated:g} h**, moje godziny: **{my_hours:g} h**")
+    if task["status"] == "IN_PROGRESS":
+        st.caption("Godziny dodasz na stronie Ewidencja czasu.")
 
 def claim_task(task):
     """Pobiera zadanie; zadanie z backlogu przechodzi od razu do „Do zrobienia”."""
@@ -139,28 +139,13 @@ with tab_my:
         show_description(task)
         status_name = TASK_STATUS_LABELS[task["status"]]
         st.write(f"Obecny status: **{status_name}**")
+        show_hours(task)
         # ID i status w kluczu: kliknięcie nie trafi w inne zadanie po odświeżeniu listy.
         step_key = f"step_{task_id}_{task['status']}"
         if task["status"] == "DONE":
             st.caption("Zadanie jest zakończone.")
         elif task["status"] == "REVIEW" and not is_manager:
             st.caption("Zadanie czeka na zatwierdzenie przez kierownika projektu.")
-        elif task["status"] == "IN_PROGRESS" and not is_manager:
-            with st.form(step_key):
-                hours = st.number_input(
-                    "Godziny pracy dzisiaj (0 = nie dodawaj wpisu)",
-                    min_value=0.0,
-                    max_value=24.0,
-                    step=0.5,
-                )
-                description = st.text_input("Opis pracy")
-                if st.form_submit_button("Oddaj do sprawdzenia", type="primary"):
-                    if hours == 0:
-                        change_status(task, f"Oddano do sprawdzenia zadanie {task['title']}.")
-                    elif description.strip() == "":
-                        st.error("Wpisz opis pracy.")
-                    else:
-                        hand_over_with_hours(task, hours, description)
         else:
             step = NEXT_STEPS[task["status"]]
             if st.button(step["button"], type="primary", key=step_key):

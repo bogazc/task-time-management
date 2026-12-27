@@ -12,7 +12,6 @@ from components.ui import (
     show_flash,
     stop_on_api_error,
     text_or_empty,
-    todo_backend,
 )
 from services import api_client, reference
 from services.api_client import ApiError
@@ -61,6 +60,20 @@ def skill_levels(employee):
     for skill in employee["skills"]:
         levels[skill["technology_id"]] = skill["proficiency_level"]
     return levels
+
+def technology_fields(technology):
+    """Pola formularza technologii; te same przy dodawaniu i edycji."""
+    categories = list(TECHNOLOGY_CATEGORY_LABELS)
+    column1, column2 = st.columns(2)
+    name = column1.text_input("Nazwa", technology["name"])
+    category = column2.selectbox(
+        "Kategoria",
+        categories,
+        index=categories.index(technology["category"]),
+        format_func=TECHNOLOGY_CATEGORY_LABELS.get,
+    )
+    guidelines = st.text_area("Wytyczne", technology["recommendation_guidelines"])
+    return {"name": name, "category": category, "recommendation_guidelines": guidelines}
 
 # key i on_change: po zapisie zostaje otwarta ta sama zakładka
 tab_people, tab_tech = st.tabs(["Pracownicy", "Technologie"], key="people_tabs", on_change="rerun")
@@ -231,9 +244,12 @@ with tab_people:
 with tab_tech:
     category = filter_selectbox(st, "Kategoria", TECHNOLOGY_CATEGORY_LABELS, "Wszystkie")
     rows = []
+    shown_ids = []
+    technology_id = None
     for technology in technologies:
         if category is not None and technology["category"] != category:
             continue
+        shown_ids.append(technology["technology_id"])
         rows.append(
             {
                 "Technologia": technology["name"],
@@ -241,5 +257,37 @@ with tab_tech:
                 "Wytyczne": text_or_empty(technology["recommendation_guidelines"]),
             }
         )
-    st.dataframe(rows, hide_index=True, width="stretch")
-    todo_backend("Edycja katalogu")
+    if len(rows) == 0:
+        st.caption("Brak technologii.")
+    elif not user.is_admin:
+        st.dataframe(rows, hide_index=True, width="stretch")
+    else:
+        st.caption("Kliknij technologię w tabeli, aby ją edytować.")
+        technology_id = clickable_table(rows, shown_ids, "technologies")
+
+    # Dodawanie i edycja (tylko ADMIN)
+    if user.is_admin:
+        with st.expander("Dodaj technologię"):
+            empty_technology = {
+                "name": "",
+                "category": "BACKEND",
+                "recommendation_guidelines": "",
+            }
+            with st.form("add_technology", clear_on_submit=True):
+                new_technology = technology_fields(empty_technology)
+                if st.form_submit_button("Dodaj", type="primary"):
+                    message = f"Dodano technologię {new_technology['name']}."
+                    save("POST", "/technologies", new_technology, message)
+
+        technology = reference.find_by_id(technologies, "technology_id", technology_id)
+        if technology is not None:
+            st.subheader(technology["name"])
+            original = technology.copy()
+            original["recommendation_guidelines"] = text_or_empty(
+                technology["recommendation_guidelines"]
+            )
+            with st.form(f"edit_technology_{technology_id}"):
+                edited = technology_fields(original)
+                if st.form_submit_button("Zapisz", type="primary"):
+                    path = f"/technologies/{technology_id}"
+                    save_changes(path, original, edited, "Zapisano technologię.")
