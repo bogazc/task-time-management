@@ -34,7 +34,12 @@ async def get_project_report(
     project_id: int,
     *,
     manager_id: int | None = None,
+    period_start: date | None = None,
+    period_end: date | None = None,
 ) -> ProjectReportResponse:
+    if period_start is not None and period_end is not None:
+        _validate_period(period_start, period_end)
+
     project = await project_crud.get_project(session, project_id)
     if project is None or (
         manager_id is not None and project.manager_id != manager_id
@@ -44,6 +49,8 @@ async def get_project_report(
     rows = await report_crud.get_project_task_report_rows(
         session,
         project_id,
+        period_start=period_start,
+        period_end=period_end,
     )
     tasks = [
         TaskHoursReport(

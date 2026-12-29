@@ -50,6 +50,29 @@ async def list_projects(
     return list(result)
 
 
+async def list_employee_projects(
+    session: AsyncSession,
+    employee_id: int,
+    *,
+    status_filter: str | None = None,
+    limit: int,
+    offset: int,
+) -> list[Project]:
+    conditions = [ProjectMember.employee_id == employee_id]
+    if status_filter is not None:
+        conditions.append(Project.status == status_filter)
+
+    result = await session.scalars(
+        select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.project_id)
+        .where(*conditions)
+        .order_by(Project.deadline, Project.project_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result)
+
+
 async def get_project(session: AsyncSession, project_id: int) -> Project | None:
     return await session.get(Project, project_id)
 

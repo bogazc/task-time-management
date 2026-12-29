@@ -56,6 +56,8 @@ async def get_my_report(
 )
 async def get_project_report(
     project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
+    period_start: date | None = Query(default=None, alias="from"),
+    period_end: date | None = Query(default=None, alias="to"),
     employee: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectReportResponse:
@@ -68,6 +70,8 @@ async def get_project_report(
                 if employee.system_role == "PM"
                 else None
             ),
+            period_start=period_start,
+            period_end=period_end,
         )
     except ReportServiceError as error:
         raise _to_http_error(error) from error

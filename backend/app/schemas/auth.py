@@ -127,6 +127,19 @@ class RefreshRequest(RequestModel):
     refresh_token: SecretStr
 
 
+class ChangePasswordRequest(RequestModel):
+    current_password: SecretStr
+    new_password: SecretStr
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password_length(cls, value: SecretStr) -> SecretStr:
+        password = value.get_secret_value()
+        if not 12 <= len(password) <= 128:
+            raise ValueError("Password must contain between 12 and 128 characters")
+        return value
+
+
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str

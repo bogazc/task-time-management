@@ -10,7 +10,10 @@ from app.routers.auth import router as auth_router
 from app.routers.clients import interactions_router, router as clients_router
 from app.routers.employees import router as employees_router
 from app.routers.meetings import router as meetings_router
-from app.routers.projects import router as projects_router
+from app.routers.projects import (
+    me_projects_router,
+    router as projects_router,
+)
 from app.routers.reports import router as reports_router
 from app.routers.scheduling import router as scheduling_router
 from app.routers.subtasks import router as subtasks_router
@@ -39,6 +42,7 @@ app.include_router(interactions_router)
 app.include_router(employees_router)
 app.include_router(meetings_router)
 app.include_router(projects_router)
+app.include_router(me_projects_router)
 app.include_router(reports_router)
 app.include_router(scheduling_router)
 app.include_router(tasks_router)

@@ -13,6 +13,9 @@ from app.models.tasks import Task, TimeLog
 async def get_project_task_report_rows(
     session: AsyncSession,
     project_id: int,
+    *,
+    period_start: date | None = None,
+    period_end: date | None = None,
 ) -> list[tuple[int, str, Decimal, Decimal, Decimal]]:
     root_tasks_result = await session.execute(
         select(Task.task_id, Task.title, Task.estimated_hours)
@@ -25,6 +28,12 @@ async def get_project_task_report_rows(
     root_tasks = list(root_tasks_result)
 
     root_task_id = func.coalesce(Task.parent_task_id, Task.task_id)
+    actual_conditions = [Task.project_id == project_id]
+    if period_start is not None:
+        actual_conditions.append(TimeLog.work_date >= period_start)
+    if period_end is not None:
+        actual_conditions.append(TimeLog.work_date <= period_end)
+
     actual_rows_result = await session.execute(
         select(
             root_task_id,
@@ -33,7 +42,7 @@ async def get_project_task_report_rows(
         )
         .join(Task, Task.task_id == TimeLog.task_id)
         .join(Employee, Employee.employee_id == TimeLog.employee_id)
-        .where(Task.project_id == project_id)
+        .where(*actual_conditions)
         .group_by(root_task_id)
     )
     actual_rows = {

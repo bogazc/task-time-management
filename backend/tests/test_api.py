@@ -1592,3 +1592,177 @@ def test_rf16_rf17_rf18_architect_notes_pm_timelogs_and_filters(
     assert filtered_task.status_code == 200
     assert len(filtered_task.json()) == 1
     assert filtered_task.json()[0]["time_log_id"] == log_yesterday.json()["time_log_id"]
+
+
+def test_project_report_period_filter_me_projects_and_change_password(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    dev_email = "dev-me-projects@tasktime.com"
+    old_password = "OldDevPassword123!"
+    new_password = "NewDevPassword456!"
+    dev_res = client.post(
+        "/auth/register",
+        json={
+            "email": dev_email,
+            "password": old_password,
+            "first_name": "Ewa",
+            "last_name": "Dev",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "100.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert dev_res.status_code == 201
+    dev_id = dev_res.json()["employee_id"]
+
+    dev_login = client.post(
+        "/auth/login",
+        json={"email": dev_email, "password": old_password},
+    )
+    assert dev_login.status_code == 200
+    old_headers = {"Authorization": f"Bearer {dev_login.json()['access_token']}"}
+
+    client_id = client.post(
+        "/clients",
+        json={
+            "company_name": "Report Filter Client",
+            "contact_person": "Jan Klient",
+            "contact_email": "jan@reportfilter.pl",
+            "status": "ACTIVE",
+        },
+        headers=admin_headers,
+    ).json()["client_id"]
+
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    deadline = today + timedelta(days=30)
+    project_id = client.post(
+        "/projects",
+        json={
+            "client_id": client_id,
+            "manager_id": 1,
+            "name": "Filtered Report Project",
+            "complexity_level": "LOW",
+            "estimated_hours": "40.00",
+            "start_date": yesterday.isoformat(),
+            "deadline": deadline.isoformat(),
+            "status": "IN_PROGRESS",
+        },
+        headers=admin_headers,
+    ).json()["project_id"]
+
+    assert (
+        client.post(
+            f"/projects/{project_id}/members",
+            json={
+                "employee_id": dev_id,
+                "project_role": "BACKEND_DEV",
+                "allocation_percentage": 50,
+            },
+            headers=admin_headers,
+        ).status_code
+        == 201
+    )
+
+    # GET /me/projects zwraca projekt dla dewelopera
+    my_projects = client.get("/me/projects", headers=old_headers)
+    assert my_projects.status_code == 200
+    assert [p["project_id"] for p in my_projects.json()] == [project_id]
+    assert my_projects.json()[0]["name"] == "Filtered Report Project"
+
+    # Zadanie i dwa wpisy czasu (wczoraj: 2h, dzis: 3h)
+    task_id = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "title": "Report Task",
+            "employee_ids": [dev_id],
+            "status": "IN_PROGRESS",
+            "start_date": yesterday.isoformat(),
+            "deadline": deadline.isoformat(),
+            "estimated_hours": "10.00",
+        },
+        headers=admin_headers,
+    ).json()["task_id"]
+
+    assert (
+        client.post(
+            "/me/time-logs",
+            json={
+                "task_id": task_id,
+                "work_date": yesterday.isoformat(),
+                "hours_spent": "2.00",
+                "work_description": "Day 1",
+            },
+            headers=old_headers,
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/me/time-logs",
+            json={
+                "task_id": task_id,
+                "work_date": today.isoformat(),
+                "hours_spent": "3.00",
+                "work_description": "Day 2",
+            },
+            headers=old_headers,
+        ).status_code
+        == 201
+    )
+
+    # GET /reports/projects/{id}?from=...&to=...
+    report_today = client.get(
+        f"/reports/projects/{project_id}?from={today.isoformat()}&to={today.isoformat()}",
+        headers=admin_headers,
+    )
+    assert report_today.status_code == 200
+    assert report_today.json()["actual_hours"] == "3.00"
+    assert report_today.json()["labor_cost"] == "300.00"
+
+    assert (
+        client.get(
+            f"/reports/projects/{project_id}?from={today.isoformat()}&to={yesterday.isoformat()}",
+            headers=admin_headers,
+        ).status_code
+        == 422
+    )
+
+    # POST /auth/change-password
+    assert (
+        client.post(
+            "/auth/change-password",
+            json={"current_password": "WrongPassword123!", "new_password": new_password},
+            headers=old_headers,
+        ).status_code
+        == 400
+    )
+
+    changed = client.post(
+        "/auth/change-password",
+        json={"current_password": old_password, "new_password": new_password},
+        headers=old_headers,
+    )
+    assert changed.status_code == 200
+    new_headers = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+
+    # Stary token uniewazniony, nowy dziala
+    assert client.get("/me/projects", headers=old_headers).status_code == 401
+    assert client.get("/me/projects", headers=new_headers).status_code == 200
+
+    # Logowanie starym haslem nie dziala, nowym dziala
+    assert (
+        client.post(
+            "/auth/login",
+            json={"email": dev_email, "password": old_password},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/auth/login",
+            json={"email": dev_email, "password": new_password},
+        ).status_code
+        == 200
+    )

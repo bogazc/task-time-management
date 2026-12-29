@@ -33,6 +33,25 @@ from app.services.projects import ProjectMemberCannotBeRemovedError
 
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+me_projects_router = APIRouter(tags=["projects"])
+
+
+@me_projects_router.get("/me/projects", response_model=list[ProjectResponse])
+async def list_my_projects(
+    employee: Employee = Depends(get_current_employee),
+    session: AsyncSession = Depends(get_db),
+    status_filter: ProjectStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[ProjectResponse]:
+    projects = await project_crud.list_employee_projects(
+        session,
+        employee.employee_id,
+        status_filter=status_filter,
+        limit=limit,
+        offset=offset,
+    )
+    return [ProjectResponse.model_validate(project) for project in projects]
 
 
 def _member_response(

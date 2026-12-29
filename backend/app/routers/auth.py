@@ -12,6 +12,7 @@ from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.employees import Employee
 from app.schemas.auth import (
+    ChangePasswordRequest,
     CurrentEmployeeResponse,
     EmployeeResponse,
     LoginRequest,
@@ -266,6 +267,48 @@ async def refresh(
         token_hash=tokens.refresh_token_hash,
         family_id=tokens.family_id,
         employee_id=employee_id,
+        expires_at=tokens.refresh_expires_at,
+    )
+    await session.commit()
+    return _token_response(tokens)
+
+
+@router.post("/change-password", response_model=TokenResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    employee: Employee = Depends(get_current_employee),
+    session: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    password_valid, _ = verify_password(
+        payload.current_password.get_secret_value(),
+        employee.password_hash,
+    )
+    if not password_valid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+
+    now = datetime.now(timezone.utc)
+    employee_crud.update_employee_password_hash(
+        employee,
+        hash_password(payload.new_password.get_secret_value()),
+    )
+    employee.auth_version += 1
+    await refresh_token_crud.revoke_employee_refresh_tokens(
+        session,
+        employee.employee_id,
+        now,
+    )
+    tokens = issue_tokens(
+        employee.employee_id,
+        auth_version=employee.auth_version,
+    )
+    refresh_token_crud.add_refresh_token(
+        session,
+        token_hash=tokens.refresh_token_hash,
+        family_id=tokens.family_id,
+        employee_id=employee.employee_id,
         expires_at=tokens.refresh_expires_at,
     )
     await session.commit()
