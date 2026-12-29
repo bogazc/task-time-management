@@ -1718,8 +1718,8 @@ def test_project_report_period_filter_me_projects_and_change_password(
         headers=admin_headers,
     )
     assert report_today.status_code == 200
-    assert report_today.json()["actual_hours"] == "3.00"
-    assert report_today.json()["labor_cost"] == "300.00"
+    assert Decimal(report_today.json()["actual_hours"]) == Decimal("3.00")
+    assert Decimal(report_today.json()["labor_cost"]) == Decimal("300.00")
 
     assert (
         client.get(
