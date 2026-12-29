@@ -88,6 +88,10 @@ class ClientInteraction(Base):
         ForeignKey("employees.employee_id"),
         nullable=False,
     )
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.project_id", ondelete="SET NULL"),
+        nullable=True,
+    )
     interaction_type: Mapped[str] = mapped_column(String(30), nullable=False)
     notes: Mapped[str] = mapped_column(Text, nullable=False)
     interaction_date: Mapped[datetime] = mapped_column(

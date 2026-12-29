@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import datetime, timezone
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,11 +66,32 @@ async def _get_meeting(
 async def list_scheduled_meetings(
     session: AsyncSession,
     *,
+    starts_at_from: datetime | None,
+    starts_at_before: datetime | None,
     limit: int,
     offset: int,
 ) -> list[tuple[ScheduledMeeting, list[int]]]:
+    if (
+        starts_at_from is not None
+        and starts_at_before is not None
+        and starts_at_from >= starts_at_before
+    ):
+        raise MeetingValidationError(
+            "Meeting filter start must be before its end"
+        )
+
     meetings = await meeting_crud.list_scheduled_meetings(
         session,
+        starts_at_from=(
+            starts_at_from.astimezone(timezone.utc)
+            if starts_at_from is not None
+            else None
+        ),
+        starts_at_before=(
+            starts_at_before.astimezone(timezone.utc)
+            if starts_at_before is not None
+            else None
+        ),
         limit=limit,
         offset=offset,
     )

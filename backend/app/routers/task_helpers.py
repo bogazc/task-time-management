@@ -21,10 +21,21 @@ def task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
         employee_ids=employee_ids,
         title=task.title,
         description=task.description,
+        acceptance_criteria=task.acceptance_criteria,
+        required_technology_guidelines=(
+            task.required_technology.recommendation_guidelines
+            if task.required_technology is not None
+            else None
+        ),
         status=task.status,
         start_date=task.start_date,
         deadline=task.deadline,
         estimated_hours=task.estimated_hours,
+        review_requested_at=task.review_requested_at,
+        review_requested_by_id=task.review_requested_by_id,
+        reviewed_at=task.reviewed_at,
+        reviewed_by_id=task.reviewed_by_id,
+        review_notes=task.review_notes,
     )
 
 

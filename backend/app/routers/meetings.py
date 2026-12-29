@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.constants import MAX_POSTGRES_INTEGER
@@ -57,16 +58,31 @@ def _response(
 
 @router.get("", response_model=list[ScheduledMeetingResponse])
 async def list_scheduled_meetings(
+    period_start: AwareDatetime | None = Query(
+        default=None,
+        alias="from",
+        description="Inclusive start of the ISO-8601 date-time range",
+    ),
+    period_end: AwareDatetime | None = Query(
+        default=None,
+        alias="to",
+        description="Exclusive end of the ISO-8601 date-time range",
+    ),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[ScheduledMeetingResponse]:
-    meetings = await meeting_service.list_scheduled_meetings(
-        session,
-        limit=limit,
-        offset=offset,
-    )
+    try:
+        meetings = await meeting_service.list_scheduled_meetings(
+            session,
+            starts_at_from=period_start,
+            starts_at_before=period_end,
+            limit=limit,
+            offset=offset,
+        )
+    except MeetingServiceError as error:
+        raise _to_http_error(error) from error
     return [_response(meeting, employee_ids) for meeting, employee_ids in meetings]
 
 

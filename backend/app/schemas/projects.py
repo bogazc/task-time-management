@@ -159,10 +159,11 @@ class ProjectMemberResponse(BaseModel):
 class ProjectTechnologyCreateRequest(RequestModel):
     technology_id: int = Field(gt=0, le=MAX_POSTGRES_INTEGER)
     architect_notes: str | None = Field(default=None, max_length=10000)
+    reference_url: str | None = Field(default=None, max_length=500)
 
-    @field_validator("architect_notes")
+    @field_validator("architect_notes", "reference_url")
     @classmethod
-    def strip_architect_notes(cls, value: str | None) -> str | None:
+    def strip_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         value = value.strip()
@@ -171,10 +172,11 @@ class ProjectTechnologyCreateRequest(RequestModel):
 
 class ProjectTechnologyUpdateRequest(RequestModel):
     architect_notes: str | None = Field(default=None, max_length=10000)
+    reference_url: str | None = Field(default=None, max_length=500)
 
-    @field_validator("architect_notes")
+    @field_validator("architect_notes", "reference_url")
     @classmethod
-    def strip_architect_notes(cls, value: str | None) -> str | None:
+    def strip_optional_text(cls, value: str | None) -> str | None:
         if value is None:
             return None
         value = value.strip()
@@ -194,3 +196,4 @@ class ProjectTechnologyResponse(BaseModel):
     technology_id: int
     technology: ProjectTechnologyReferenceResponse
     architect_notes: str | None
+    reference_url: str | None = None

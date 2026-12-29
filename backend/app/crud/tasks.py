@@ -4,7 +4,7 @@ from decimal import Decimal
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.employees import Employee
+from app.models.employees import Employee, Technology
 from app.models.projects import ProjectMember
 from app.models.tasks import Task, TaskAssignment, TimeLog
 
@@ -52,6 +52,9 @@ async def list_available_tasks(
     session: AsyncSession,
     employee_id: int,
     *,
+    required_technology_id: int | None = None,
+    project_id: int | None = None,
+    status_filter: str | None = None,
     limit: int,
     offset: int,
 ) -> list[Task]:
@@ -73,13 +76,19 @@ async def list_available_tasks(
         )
         .exists()
     )
+    conditions = [active_membership, ~existing_assignment]
+    if status_filter is not None:
+        conditions.append(Task.status == status_filter)
+    else:
+        conditions.append(Task.status.in_(("BACKLOG", "TODO")))
+    if required_technology_id is not None:
+        conditions.append(Task.required_technology_id == required_technology_id)
+    if project_id is not None:
+        conditions.append(Task.project_id == project_id)
+
     result = await session.scalars(
         select(Task)
-        .where(
-            Task.status != "DONE",
-            active_membership,
-            ~existing_assignment,
-        )
+        .where(*conditions)
         .order_by(Task.start_date, Task.deadline, Task.task_id)
         .limit(limit)
         .offset(offset)
@@ -145,9 +154,10 @@ def create_task(
     *,
     project_id: int,
     parent_task_id: int | None = None,
-    required_technology_id: int | None = None,
+    required_technology: Technology | None,
     title: str,
     description: str | None,
+    acceptance_criteria: str | None,
     status: str,
     start_date: date,
     deadline: date,
@@ -156,9 +166,10 @@ def create_task(
     task = Task(
         project_id=project_id,
         parent_task_id=parent_task_id,
-        required_technology_id=required_technology_id,
+        required_technology=required_technology,
         title=title,
         description=description,
+        acceptance_criteria=acceptance_criteria,
         status=status,
         start_date=start_date,
         deadline=deadline,

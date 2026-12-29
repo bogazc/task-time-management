@@ -111,6 +111,28 @@ async def require_admin_or_pm(
     return employee
 
 
+async def require_admin_pm_or_analyst(
+    employee: Employee = Depends(get_current_employee),
+) -> Employee:
+    if employee.system_role not in {"ADMIN", "PM", "ANALYST"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator, project manager, or analyst privileges are required",
+        )
+    return employee
+
+
+async def require_admin_pm_analyst_or_developer(
+    employee: Employee = Depends(get_current_employee),
+) -> Employee:
+    if employee.system_role not in {"ADMIN", "PM", "ANALYST", "DEVELOPER"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator, project manager, analyst, or developer privileges are required",
+        )
+    return employee
+
+
 async def require_worker(
     employee: Employee = Depends(get_current_employee),
 ) -> Employee:
@@ -125,8 +147,15 @@ async def require_worker(
 @router.get("/me", response_model=CurrentEmployeeResponse)
 async def get_me(
     employee: Employee = Depends(get_current_employee),
+    session: AsyncSession = Depends(get_db),
 ) -> CurrentEmployeeResponse:
-    return CurrentEmployeeResponse.model_validate(employee)
+    employee_with_skills = await employee_crud.get_employee_by_id_with_skills(
+        session,
+        employee.employee_id,
+    )
+    if employee_with_skills is None:
+        raise _unauthorized()
+    return CurrentEmployeeResponse.model_validate(employee_with_skills)
 
 
 @router.post("/login", response_model=TokenResponse)

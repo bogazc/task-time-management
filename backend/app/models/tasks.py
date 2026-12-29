@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -14,9 +15,10 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
+from app.models.employees import Technology
 
 
 class Task(Base):
@@ -57,8 +59,12 @@ class Task(Base):
     required_technology_id: Mapped[int | None] = mapped_column(
         ForeignKey("technologies.technology_id"),
     )
+    required_technology: Mapped["Technology | None"] = relationship(
+        lazy="selectin",
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    acceptance_criteria: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -68,6 +74,19 @@ class Task(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     deadline: Mapped[date] = mapped_column(Date, nullable=False)
     estimated_hours: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    review_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+    )
+    review_requested_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.employee_id", ondelete="SET NULL"),
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+    )
+    reviewed_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employees.employee_id", ondelete="SET NULL"),
+    )
+    review_notes: Mapped[str | None] = mapped_column(Text)
 
 
 class TaskAssignment(Base):

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -76,6 +78,7 @@ async def list_client_interactions(
     client_id: int | None,
     participant_employee_id: int | None,
     interaction_type: str | None,
+    project_id: int | None = None,
     limit: int,
     offset: int,
 ) -> list[ClientInteraction]:
@@ -94,6 +97,8 @@ async def list_client_interactions(
         query = query.where(
             ClientInteraction.interaction_type == interaction_type
         )
+    if project_id is not None:
+        query = query.where(ClientInteraction.project_id == project_id)
 
     result = await session.scalars(
         query
@@ -118,6 +123,17 @@ async def get_client_interaction(
     )
 
 
+async def get_client_interaction_for_update(
+    session: AsyncSession,
+    interaction_id: int,
+) -> ClientInteraction | None:
+    return await session.scalar(
+        _interaction_details_query()
+        .where(ClientInteraction.interaction_id == interaction_id)
+        .with_for_update()
+    )
+
+
 async def create_client_interaction(
     session: AsyncSession,
     *,
@@ -126,14 +142,19 @@ async def create_client_interaction(
     notes: str,
     clients: list[Client],
     participants: list[Employee],
+    project_id: int | None = None,
+    interaction_date: datetime | None = None,
 ) -> ClientInteraction:
     interaction = ClientInteraction(
         created_by=created_by,
+        project_id=project_id,
         interaction_type=interaction_type,
         notes=notes,
         clients=clients,
         participants=participants,
     )
+    if interaction_date is not None:
+        interaction.interaction_date = interaction_date
     session.add(interaction)
     await session.flush()
     return interaction

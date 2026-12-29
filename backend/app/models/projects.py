@@ -82,3 +82,4 @@ class ProjectTechRecommendation(Base):
         primary_key=True,
     )
     architect_notes: Mapped[str | None] = mapped_column(Text)
+    reference_url: Mapped[str | None] = mapped_column(String(500))

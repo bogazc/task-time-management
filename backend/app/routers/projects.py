@@ -9,7 +9,11 @@ from app.crud import technologies as technology_crud
 from app.db.database import get_db
 from app.models.employees import Employee, Technology
 from app.models.projects import ProjectMember, ProjectTechRecommendation
-from app.routers.auth import require_admin_or_pm
+from app.routers.auth import (
+    WORKER_ROLES,
+    get_current_employee,
+    require_admin_or_pm,
+)
 from app.schemas.projects import (
     ProjectCreateRequest,
     ProjectEmployeeResponse,
@@ -53,6 +57,7 @@ def _technology_response(
         technology_id=recommendation.technology_id,
         technology=ProjectTechnologyReferenceResponse.model_validate(technology),
         architect_notes=recommendation.architect_notes,
+        reference_url=recommendation.reference_url,
     )
 
 
@@ -455,7 +460,7 @@ async def remove_project_member(
 )
 async def list_project_technologies(
     project_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
-    _: Employee = Depends(require_admin_or_pm),
+    current_employee: Employee = Depends(get_current_employee),
     session: AsyncSession = Depends(get_db),
 ) -> list[ProjectTechnologyResponse]:
     if await project_crud.get_project(session, project_id) is None:
@@ -463,6 +468,17 @@ async def list_project_technologies(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Project not found",
         )
+    if current_employee.system_role in WORKER_ROLES:
+        member = await project_crud.get_project_member(
+            session,
+            project_id,
+            current_employee.employee_id,
+        )
+        if member is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You must be a member of this project to view its technology recommendations",
+            )
 
     recommendations = await project_crud.list_project_technologies(
         session,
@@ -515,6 +531,7 @@ async def add_project_technology(
         project_id=project_id,
         technology_id=payload.technology_id,
         architect_notes=payload.architect_notes,
+        reference_url=payload.reference_url,
     )
     try:
         await session.commit()
@@ -539,10 +556,13 @@ async def update_project_technology(
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
 ) -> ProjectTechnologyResponse:
-    if "architect_notes" not in payload.model_fields_set:
+    if (
+        "architect_notes" not in payload.model_fields_set
+        and "reference_url" not in payload.model_fields_set
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Architect notes must be provided",
+            detail="At least one recommendation field must be provided",
         )
 
     recommendation = await project_crud.get_project_technology(
@@ -565,7 +585,10 @@ async def update_project_technology(
             detail="Technology not found",
         )
 
-    recommendation.architect_notes = payload.architect_notes
+    if "architect_notes" in payload.model_fields_set:
+        recommendation.architect_notes = payload.architect_notes
+    if "reference_url" in payload.model_fields_set:
+        recommendation.reference_url = payload.reference_url
     await session.commit()
     return _technology_response(recommendation, technologies[0])
 

@@ -131,6 +131,13 @@ PAGES = [
         "icon": ":material/bar_chart:",
         "roles": MANAGERS,
     },
+    {
+        "section": "Moduły",
+        "file": "pages/08_Moje_Kompetencje.py",
+        "title": "Moje kompetencje",
+        "icon": ":material/psychology:",
+        "roles": ALL_ROLES,
+    },
 ]
 
 def build_navigation(user):

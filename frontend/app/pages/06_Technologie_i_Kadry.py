@@ -259,35 +259,32 @@ with tab_tech:
         )
     if len(rows) == 0:
         st.caption("Brak technologii.")
-    elif not user.is_admin:
-        st.dataframe(rows, hide_index=True, width="stretch")
     else:
         st.caption("Kliknij technologię w tabeli, aby ją edytować.")
         technology_id = clickable_table(rows, shown_ids, "technologies")
 
-    # Dodawanie i edycja (tylko ADMIN)
-    if user.is_admin:
-        with st.expander("Dodaj technologię"):
-            empty_technology = {
-                "name": "",
-                "category": "BACKEND",
-                "recommendation_guidelines": "",
-            }
-            with st.form("add_technology", clear_on_submit=True):
-                new_technology = technology_fields(empty_technology)
-                if st.form_submit_button("Dodaj", type="primary"):
-                    message = f"Dodano technologię {new_technology['name']}."
-                    save("POST", "/technologies", new_technology, message)
+    # Dodawanie i edycja (ADMIN i PM)
+    with st.expander("Dodaj technologię"):
+        empty_technology = {
+            "name": "",
+            "category": "BACKEND",
+            "recommendation_guidelines": "",
+        }
+        with st.form("add_technology", clear_on_submit=True):
+            new_technology = technology_fields(empty_technology)
+            if st.form_submit_button("Dodaj", type="primary"):
+                message = f"Dodano technologię {new_technology['name']}."
+                save("POST", "/technologies", new_technology, message)
 
-        technology = reference.find_by_id(technologies, "technology_id", technology_id)
-        if technology is not None:
-            st.subheader(technology["name"])
-            original = technology.copy()
-            original["recommendation_guidelines"] = text_or_empty(
-                technology["recommendation_guidelines"]
-            )
-            with st.form(f"edit_technology_{technology_id}"):
-                edited = technology_fields(original)
-                if st.form_submit_button("Zapisz", type="primary"):
-                    path = f"/technologies/{technology_id}"
-                    save_changes(path, original, edited, "Zapisano technologię.")
+    technology = reference.find_by_id(technologies, "technology_id", technology_id)
+    if technology is not None:
+        st.subheader(technology["name"])
+        original = technology.copy()
+        original["recommendation_guidelines"] = text_or_empty(
+            technology["recommendation_guidelines"]
+        )
+        with st.form(f"edit_technology_{technology_id}"):
+            edited = technology_fields(original)
+            if st.form_submit_button("Zapisz", type="primary"):
+                path = f"/technologies/{technology_id}"
+                save_changes(path, original, edited, "Zapisano technologię.")

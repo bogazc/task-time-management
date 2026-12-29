@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -19,6 +19,7 @@ class TaskCreateRequest(RequestModel):
     )
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=10000)
+    acceptance_criteria: str | None = Field(default=None, max_length=10000)
     status: TaskStatus = "BACKLOG"
     start_date: date
     deadline: date
@@ -56,6 +57,14 @@ class TaskCreateRequest(RequestModel):
         value = value.strip()
         return value or None
 
+    @field_validator("acceptance_criteria")
+    @classmethod
+    def strip_acceptance_criteria(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
     @model_validator(mode="after")
     def validate_dates(self) -> "TaskCreateRequest":
         if self.start_date > self.deadline:
@@ -72,6 +81,7 @@ class TaskUpdateRequest(RequestModel):
     )
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=10000)
+    acceptance_criteria: str | None = Field(default=None, max_length=10000)
     status: TaskStatus | None = None
     start_date: date | None = None
     deadline: date | None = None
@@ -117,9 +127,53 @@ class TaskUpdateRequest(RequestModel):
         value = value.strip()
         return value or None
 
+    @field_validator("acceptance_criteria")
+    @classmethod
+    def strip_acceptance_criteria(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
 
 class TaskStatusUpdateRequest(RequestModel):
     status: TaskStatus
+
+
+class TaskReviewSubmitRequest(RequestModel):
+    comment: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("comment")
+    @classmethod
+    def strip_comment(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class TaskReviewApproveRequest(RequestModel):
+    comment: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("comment")
+    @classmethod
+    def strip_comment(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class TaskReviewRejectRequest(RequestModel):
+    comment: str = Field(min_length=1, max_length=10000)
+
+    @field_validator("comment")
+    @classmethod
+    def strip_comment(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Rejection comment must not be empty")
+        return value
 
 
 class TaskResponse(BaseModel):
@@ -132,7 +186,14 @@ class TaskResponse(BaseModel):
     employee_ids: list[int]
     title: str
     description: str | None
+    acceptance_criteria: str | None
+    required_technology_guidelines: str | None
     status: TaskStatus
     start_date: date
     deadline: date
     estimated_hours: Decimal
+    review_requested_at: datetime | None = None
+    review_requested_by_id: int | None = None
+    reviewed_at: datetime | None = None
+    reviewed_by_id: int | None = None
+    review_notes: str | None = None

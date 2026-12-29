@@ -264,11 +264,13 @@ def add_project_technology(
     project_id: int,
     technology_id: int,
     architect_notes: str | None,
+    reference_url: str | None = None,
 ) -> ProjectTechRecommendation:
     recommendation = ProjectTechRecommendation(
         project_id=project_id,
         technology_id=technology_id,
         architect_notes=architect_notes,
+        reference_url=reference_url,
     )
     session.add(recommendation)
     return recommendation

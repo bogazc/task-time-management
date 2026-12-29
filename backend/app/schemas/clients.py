@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.constants import MAX_POSTGRES_INTEGER
 from app.schemas.base import RequestModel
@@ -69,8 +69,21 @@ class ClientResponse(BaseModel):
 class ClientInteractionCreateRequest(RequestModel):
     interaction_type: InteractionType
     notes: str = Field(min_length=1, max_length=10000)
+    interaction_date: datetime | None = None
+    project_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
     client_ids: list[int] = Field(min_length=1, max_length=100)
     participant_employee_ids: list[int] = Field(default_factory=list, max_length=100)
+
+    @field_validator("interaction_date")
+    @classmethod
+    def normalize_interaction_date(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
 
     @field_validator("client_ids", "participant_employee_ids")
     @classmethod
@@ -95,6 +108,61 @@ class ClientInteractionCreateRequest(RequestModel):
         return value
 
 
+class ClientInteractionUpdateRequest(RequestModel):
+    interaction_type: InteractionType | None = None
+    notes: str | None = Field(default=None, min_length=1, max_length=10000)
+    interaction_date: datetime | None = None
+    project_id: int | None = Field(
+        default=None,
+        gt=0,
+        le=MAX_POSTGRES_INTEGER,
+    )
+    client_ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+    participant_employee_ids: list[int] | None = Field(default=None, max_length=100)
+
+    @field_validator("interaction_date")
+    @classmethod
+    def normalize_interaction_date(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    @field_validator("client_ids", "participant_employee_ids")
+    @classmethod
+    def validate_unique_ids(cls, value: list[int] | None) -> list[int] | None:
+        if value is None:
+            return None
+        if any(
+            identifier <= 0 or identifier > MAX_POSTGRES_INTEGER
+            for identifier in value
+        ):
+            raise ValueError(
+                f"IDs must be between 1 and {MAX_POSTGRES_INTEGER}"
+            )
+        if len(value) != len(set(value)):
+            raise ValueError("IDs must not contain duplicates")
+        return value
+
+    @field_validator("notes")
+    @classmethod
+    def strip_notes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Notes must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def validate_update(self) -> "ClientInteractionUpdateRequest":
+        if not self.model_fields_set:
+            raise ValueError("At least one interaction field must be provided")
+        for field in self.model_fields_set:
+            if field != "project_id" and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
 class ClientReferenceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -116,6 +184,7 @@ class ClientInteractionResponse(BaseModel):
     interaction_id: int
     created_by_employee_id: int
     created_by: EmployeeReferenceResponse
+    project_id: int | None
     interaction_type: InteractionType
     notes: str
     interaction_date: datetime

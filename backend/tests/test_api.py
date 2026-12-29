@@ -1,6 +1,11 @@
 from datetime import date, timedelta
+from decimal import Decimal
 
 from fastapi.testclient import TestClient
+
+from app.models.employees import Technology
+from app.models.tasks import Task
+from app.routers.task_helpers import task_response
 
 
 def test_protected_endpoint_requires_auth(client: TestClient):
@@ -312,7 +317,91 @@ def test_pm_can_search_active_employees_by_competency(
     )
     assert "email" not in matching_candidate
     assert "hourly_rate" not in matching_candidate
+
     assert client.get("/employees", headers=pm_headers).status_code == 403
+
+
+def test_task_response_includes_required_technology_guidelines():
+    technology = Technology(
+        technology_id=7,
+        name="Python",
+        category="BACKEND",
+        recommendation_guidelines="Prefer type-safe interfaces.",
+    )
+    task = Task(
+        task_id=12,
+        project_id=3,
+        parent_task_id=None,
+        required_technology_id=technology.technology_id,
+        required_technology=technology,
+        title="Build API",
+        description=None,
+        acceptance_criteria=None,
+        status="TODO",
+        start_date=date(2026, 1, 10),
+        deadline=date(2026, 1, 15),
+        estimated_hours=Decimal("4.00"),
+    )
+
+    response = task_response(task, [])
+
+    assert response.required_technology_guidelines == (
+        "Prefer type-safe interfaces."
+    )
+
+
+def test_meetings_can_be_filtered_by_time_range(
+    client: TestClient,
+    admin_headers: dict[str, str],
+):
+    meetings = [
+        {
+            "title": "Overlaps range start",
+            "starts_at": "2027-01-10T09:30:00+00:00",
+            "ends_at": "2027-01-10T10:30:00+00:00",
+        },
+        {
+            "title": "Inside range",
+            "starts_at": "2027-01-10T10:30:00+00:00",
+            "ends_at": "2027-01-10T10:45:00+00:00",
+        },
+        {
+            "title": "At range end",
+            "starts_at": "2027-01-10T11:00:00+00:00",
+            "ends_at": "2027-01-10T11:30:00+00:00",
+        },
+    ]
+    for meeting in meetings:
+        created = client.post(
+            "/meetings",
+            json=meeting,
+            headers=admin_headers,
+        )
+        assert created.status_code == 201
+
+    filtered = client.get(
+        "/meetings",
+        params={
+            "from": "2027-01-10T11:00:00+01:00",
+            "to": "2027-01-10T12:00:00+01:00",
+        },
+        headers=admin_headers,
+    )
+
+    assert filtered.status_code == 200
+    assert {meeting["title"] for meeting in filtered.json()} == {
+        "Overlaps range start",
+        "Inside range",
+    }
+    invalid_range = client.get(
+        "/meetings",
+        params={
+            "from": "2027-01-10T12:00:00+01:00",
+            "to": "2027-01-10T11:00:00+01:00",
+        },
+        headers=admin_headers,
+    )
+    assert invalid_range.status_code == 422
 
 
 def test_extra_fields_forbidden_and_like_escape(
@@ -565,6 +654,7 @@ def test_tasks_crud_and_member_removal_protection(
             "employee_ids": [1],
             "title": "Build API",
             "description": "Implement endpoints",
+            "acceptance_criteria": "The API returns a valid response.",
             "status": "IN_PROGRESS",
             "start_date": today.isoformat(),
             "deadline": (today + timedelta(days=10)).isoformat(),
@@ -575,6 +665,10 @@ def test_tasks_crud_and_member_removal_protection(
     assert created.status_code == 201
     task_id = created.json()["task_id"]
     assert created.json()["employee_ids"] == [1]
+    assert (
+        created.json()["acceptance_criteria"]
+        == "The API returns a valid response."
+    )
 
     # Lista zadan projektu i pobranie pojedynczego zadania
     listed = client.get(f"/projects/{project_id}/tasks", headers=admin_headers)
@@ -584,6 +678,28 @@ def test_tasks_crud_and_member_removal_protection(
     fetched = client.get(f"/tasks/{task_id}", headers=admin_headers)
     assert fetched.status_code == 200
     assert fetched.json()["title"] == "Build API"
+    assert (
+        fetched.json()["acceptance_criteria"]
+        == "The API returns a valid response."
+    )
+
+    criteria_update = client.patch(
+        f"/tasks/{task_id}",
+        json={"acceptance_criteria": "The response includes task details."},
+        headers=admin_headers,
+    )
+    assert criteria_update.status_code == 200
+    assert (
+        criteria_update.json()["acceptance_criteria"]
+        == "The response includes task details."
+    )
+    criteria_clear = client.patch(
+        f"/tasks/{task_id}",
+        json={"acceptance_criteria": None},
+        headers=admin_headers,
+    )
+    assert criteria_clear.status_code == 200
+    assert criteria_clear.json()["acceptance_criteria"] is None
 
     # Nie mozna usunac czlonka projektu, gdy ma niedokonczone zadanie (409)
     blocked_remove = client.delete(
@@ -618,3 +734,655 @@ def test_tasks_crud_and_member_removal_protection(
     deleted = client.delete(f"/tasks/{task_id}", headers=admin_headers)
     assert deleted.status_code == 204
     assert client.get(f"/tasks/{task_id}", headers=admin_headers).status_code == 404
+
+
+def test_pm_can_create_and_update_technologies(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    pm_reg = client.post(
+        "/auth/register",
+        json={
+            "email": "pm-tech-crud@tasktime.com",
+            "password": "PmPassword1234!",
+            "first_name": "Piotr",
+            "last_name": "Kierownik",
+            "system_role": "PM",
+            "hourly_rate": "160.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert pm_reg.status_code == 201
+    pm_login = client.post(
+        "/auth/login",
+        json={"email": "pm-tech-crud@tasktime.com", "password": "PmPassword1234!"},
+    )
+    assert pm_login.status_code == 200
+    pm_headers = {"Authorization": f"Bearer {pm_login.json()['access_token']}"}
+
+    created = client.post(
+        "/technologies",
+        json={
+            "name": "Elixir",
+            "category": "BACKEND",
+            "recommendation_guidelines": "Use Phoenix for real-time apps.",
+        },
+        headers=pm_headers,
+    )
+    assert created.status_code == 201
+    tech_id = created.json()["technology_id"]
+
+    updated = client.patch(
+        f"/technologies/{tech_id}",
+        json={"recommendation_guidelines": "Updated PM guidelines."},
+        headers=pm_headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["recommendation_guidelines"] == "Updated PM guidelines."
+
+    deleted = client.delete(f"/technologies/{tech_id}", headers=pm_headers)
+    assert deleted.status_code == 204
+    assert (
+        client.delete(f"/technologies/{tech_id}", headers=pm_headers).status_code == 404
+    )
+
+
+def test_employee_can_manage_own_skills_and_me_includes_email_and_skills(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    dev_email = "dev-self-skills@tasktime.com"
+    dev_reg = client.post(
+        "/auth/register",
+        json={
+            "email": dev_email,
+            "password": "DevPassword1234!",
+            "first_name": "Maria",
+            "last_name": "Dev",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "130.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert dev_reg.status_code == 201
+    dev_login = client.post(
+        "/auth/login",
+        json={"email": dev_email, "password": "DevPassword1234!"},
+    )
+    assert dev_login.status_code == 200
+    dev_headers = {"Authorization": f"Bearer {dev_login.json()['access_token']}"}
+
+    # Pracownik moze odczytac katalog technologii (potrzebne do wyboru kompetencji)
+    tech_list = client.get("/technologies", headers=dev_headers)
+    assert tech_list.status_code == 200
+    tech_id = tech_list.json()[0]["technology_id"]
+
+    # Pracownik NIE moze tworzyc ani edytowac technologii
+    assert (
+        client.post(
+            "/technologies",
+            json={"name": "ForbiddenTech", "category": "BACKEND"},
+            headers=dev_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/technologies/{tech_id}",
+            json={"recommendation_guidelines": "Nope"},
+            headers=dev_headers,
+        ).status_code
+        == 403
+    )
+
+    # Nieistniejaca technologia zwraca 422
+    assert (
+        client.put(
+            "/me/skills",
+            json={"skills": [{"technology_id": 999999, "proficiency_level": 3}]},
+            headers=dev_headers,
+        ).status_code
+        == 422
+    )
+
+    # Ustawienie i odczyt wlasnych kompetencji
+    saved = client.put(
+        "/me/skills",
+        json={"skills": [{"technology_id": tech_id, "proficiency_level": 4}]},
+        headers=dev_headers,
+    )
+    assert saved.status_code == 200
+    assert len(saved.json()) == 1
+    assert saved.json()[0]["technology_id"] == tech_id
+    assert saved.json()[0]["proficiency_level"] == 4
+
+    listed = client.get("/me/skills", headers=dev_headers)
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["technology_id"] == tech_id
+
+    me = client.get("/auth/me", headers=dev_headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == dev_email
+    assert len(me.json()["skills"]) == 1
+    assert me.json()["skills"][0]["proficiency_level"] == 4
+
+    # PATCH /me/skills aktualizuje i dodaje kompetencje bez usuwania istniejacych
+    second_tech_id = tech_list.json()[1]["technology_id"]
+    patched = client.patch(
+        "/me/skills",
+        json={"skills": [{"technology_id": second_tech_id, "proficiency_level": 5}]},
+        headers=dev_headers,
+    )
+    assert patched.status_code == 200
+    assert {s["technology_id"]: s["proficiency_level"] for s in patched.json()} == {
+        tech_id: 4,
+        second_tech_id: 5,
+    }
+
+
+def test_analyst_crm_clients_and_interactions_full_flow(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    analyst_email = "analyst-crm@tasktime.com"
+    analyst_reg = client.post(
+        "/auth/register",
+        json={
+            "email": analyst_email,
+            "password": "AnalystPassword123!",
+            "first_name": "Ewa",
+            "last_name": "Analityk",
+            "system_role": "ANALYST",
+            "hourly_rate": "140.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert analyst_reg.status_code == 201
+    analyst_login = client.post(
+        "/auth/login",
+        json={"email": analyst_email, "password": "AnalystPassword123!"},
+    )
+    assert analyst_login.status_code == 200
+    analyst_headers = {
+        "Authorization": f"Bearer {analyst_login.json()['access_token']}"
+    }
+
+    # ANALYST tworzy klienta
+    created_client = client.post(
+        "/clients",
+        json={
+            "company_name": "Analyst Client Sp. z o.o.",
+            "contact_person": "Adam Nowak",
+            "contact_email": "adam@analystclient.pl",
+            "status": "ACTIVE",
+        },
+        headers=analyst_headers,
+    )
+    assert created_client.status_code == 201
+    client_id = created_client.json()["client_id"]
+
+    # ADMIN tworzy projekt dla klienta
+    project_res = client.post(
+        "/projects",
+        json={
+            "client_id": client_id,
+            "manager_id": 1,
+            "name": "CRM Link Project",
+            "complexity_level": "MEDIUM",
+            "estimated_hours": "100.00",
+            "deadline": (date.today() + timedelta(days=30)).isoformat(),
+            "status": "PLANNING",
+        },
+        headers=admin_headers,
+    )
+    assert project_res.status_code == 201
+    project_id = project_res.json()["project_id"]
+
+    # Nie mozna usunac klienta z przypisanym projektem (409)
+    assert (
+        client.delete(f"/clients/{client_id}", headers=analyst_headers).status_code
+        == 409
+    )
+
+    # ANALYST rejestruje CHANGE_REQUEST z wlasna data i powiazaniem z project_id
+    custom_dt = "2026-12-01T10:30:00"
+    created_interaction = client.post(
+        "/client-interactions",
+        json={
+            "interaction_type": "CHANGE_REQUEST",
+            "notes": "Add CSV export feature.",
+            "interaction_date": custom_dt,
+            "project_id": project_id,
+            "client_ids": [client_id],
+            "participant_employee_ids": [analyst_reg.json()["employee_id"]],
+        },
+        headers=analyst_headers,
+    )
+    assert created_interaction.status_code == 201
+    interaction = created_interaction.json()
+    interaction_id = interaction["interaction_id"]
+    assert interaction["project_id"] == project_id
+    assert interaction["interaction_date"].startswith(custom_dt)
+
+    # Filtrowanie interakcji po project_id
+    filtered = client.get(
+        f"/client-interactions?project_id={project_id}",
+        headers=analyst_headers,
+    )
+    assert filtered.status_code == 200
+    assert any(i["interaction_id"] == interaction_id for i in filtered.json())
+
+    # Edycja i usuniecie interakcji
+    updated_interaction = client.patch(
+        f"/client-interactions/{interaction_id}",
+        json={"notes": "Updated CR notes.", "project_id": None},
+        headers=analyst_headers,
+    )
+    assert updated_interaction.status_code == 200
+    assert updated_interaction.json()["notes"] == "Updated CR notes."
+    assert updated_interaction.json()["project_id"] is None
+
+    assert (
+        client.delete(
+            f"/client-interactions/{interaction_id}",
+            headers=analyst_headers,
+        ).status_code
+        == 204
+    )
+
+    # Usuniecie klienta bez projektow
+    temp_client = client.post(
+        "/clients",
+        json={
+            "company_name": "Temp Client",
+            "contact_person": "Jan Temp",
+            "contact_email": "jan@temp.pl",
+            "status": "LEAD",
+        },
+        headers=analyst_headers,
+    )
+    assert temp_client.status_code == 201
+    assert (
+        client.delete(
+            f"/clients/{temp_client.json()['client_id']}",
+            headers=analyst_headers,
+        ).status_code
+        == 204
+    )
+
+
+def test_rf10_rf11_rf12_allocation_tech_url_and_analyst_tasks(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    tech_id = client.get("/technologies", headers=admin_headers).json()[0][
+        "technology_id"
+    ]
+
+    # Zarejestruj dewelopera i analityka
+    dev_res = client.post(
+        "/auth/register",
+        json={
+            "email": "dev-rf10-12@tasktime.com",
+            "password": "DevPassword1234!",
+            "first_name": "Jan",
+            "last_name": "Dev",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "120.00",
+            "skills": [{"technology_id": tech_id, "proficiency_level": 4}],
+        },
+        headers=admin_headers,
+    )
+    assert dev_res.status_code == 201
+    dev_id = dev_res.json()["employee_id"]
+    dev_token = client.post(
+        "/auth/login",
+        json={"email": "dev-rf10-12@tasktime.com", "password": "DevPassword1234!"},
+    ).json()["access_token"]
+    dev_headers = {"Authorization": f"Bearer {dev_token}"}
+
+    analyst_res = client.post(
+        "/auth/register",
+        json={
+            "email": "analyst-rf12@tasktime.com",
+            "password": "AnalystPassword123!",
+            "first_name": "Katarzyna",
+            "last_name": "Analityk",
+            "system_role": "ANALYST",
+            "hourly_rate": "135.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert analyst_res.status_code == 201
+    analyst_token = client.post(
+        "/auth/login",
+        json={"email": "analyst-rf12@tasktime.com", "password": "AnalystPassword123!"},
+    ).json()["access_token"]
+    analyst_headers = {"Authorization": f"Bearer {analyst_token}"}
+
+    client_id = client.post(
+        "/clients",
+        json={
+            "company_name": "RF10 Client",
+            "contact_person": "Klient Test",
+            "contact_email": "klient@rf10.pl",
+            "status": "ACTIVE",
+        },
+        headers=admin_headers,
+    ).json()["client_id"]
+
+    start_date = date.today().isoformat()
+    deadline = (date.today() + timedelta(days=30)).isoformat()
+    project_id = client.post(
+        "/projects",
+        json={
+            "client_id": client_id,
+            "manager_id": 1,
+            "name": "RF10-12 Project",
+            "complexity_level": "HIGH",
+            "estimated_hours": "200.00",
+            "start_date": start_date,
+            "deadline": deadline,
+            "status": "IN_PROGRESS",
+        },
+        headers=admin_headers,
+    ).json()["project_id"]
+
+    # Przypisz dewelopera na 60%
+    assert (
+        client.post(
+            f"/projects/{project_id}/members",
+            json={
+                "employee_id": dev_id,
+                "project_role": "BACKEND_DEV",
+                "allocation_percentage": 60,
+            },
+            headers=admin_headers,
+        ).status_code
+        == 201
+    )
+
+    # RF-10: competency-search zwraca alokacje i filtruje po min_available_allocation
+    found_ok = client.get(
+        f"/employees/competency-search?technology_ids={tech_id}&min_available_allocation=40",
+        headers=admin_headers,
+    )
+    assert found_ok.status_code == 200
+    dev_entry = next((e for e in found_ok.json() if e["employee_id"] == dev_id), None)
+    assert dev_entry is not None
+    assert dev_entry["current_allocation_percentage"] == 60
+    assert dev_entry["available_allocation_percentage"] == 40
+
+    found_none = client.get(
+        f"/employees/competency-search?technology_ids={tech_id}&min_available_allocation=50",
+        headers=admin_headers,
+    )
+    assert found_none.status_code == 200
+    assert all(e["employee_id"] != dev_id for e in found_none.json())
+
+    # RF-11: reference_url oraz odczyt dla czlonka zespolu (DEV), 403 dla spoza zespolu
+    rec_res = client.post(
+        f"/projects/{project_id}/technologies",
+        json={
+            "technology_id": tech_id,
+            "architect_notes": "Main backend stack",
+            "reference_url": "https://slack.example.com/channels/rf10-12",
+        },
+        headers=admin_headers,
+    )
+    assert rec_res.status_code == 201
+    assert (
+        rec_res.json()["reference_url"] == "https://slack.example.com/channels/rf10-12"
+    )
+
+    dev_techs = client.get(
+        f"/projects/{project_id}/technologies", headers=dev_headers
+    )
+    assert dev_techs.status_code == 200
+    assert len(dev_techs.json()) == 1
+    assert (
+        dev_techs.json()[0]["reference_url"]
+        == "https://slack.example.com/channels/rf10-12"
+    )
+
+    assert (
+        client.get(
+            f"/projects/{project_id}/technologies", headers=analyst_headers
+        ).status_code
+        == 403
+    )
+
+    # RF-12: ANALYST moze tworzyc, odczytywac, edytowac i usuwac zadania
+    task_res = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "title": "Analyst Task",
+            "acceptance_criteria": "All checks pass.",
+            "start_date": start_date,
+            "deadline": deadline,
+            "estimated_hours": "8.00",
+        },
+        headers=analyst_headers,
+    )
+    assert task_res.status_code == 201
+    task_id = task_res.json()["task_id"]
+    assert task_res.json()["acceptance_criteria"] == "All checks pass."
+    assert (
+        client.get(f"/tasks/{task_id}", headers=analyst_headers).status_code == 200
+    )
+    assert (
+        client.patch(
+            f"/tasks/{task_id}",
+            json={"title": "Analyst Task Updated"},
+            headers=analyst_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(f"/tasks/{task_id}", headers=analyst_headers).status_code
+        == 204
+    )
+
+
+def test_rf13_rf14_rf15_subtasks_pool_and_review_workflow(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    tech_id = client.get("/technologies", headers=admin_headers).json()[0][
+        "technology_id"
+    ]
+
+    dev_res = client.post(
+        "/auth/register",
+        json={
+            "email": "dev-rf13-15@tasktime.com",
+            "password": "DevPassword1234!",
+            "first_name": "Tomasz",
+            "last_name": "Dev",
+            "system_role": "DEVELOPER",
+            "hourly_rate": "125.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert dev_res.status_code == 201
+    dev_id = dev_res.json()["employee_id"]
+    dev_token = client.post(
+        "/auth/login",
+        json={"email": "dev-rf13-15@tasktime.com", "password": "DevPassword1234!"},
+    ).json()["access_token"]
+    dev_headers = {"Authorization": f"Bearer {dev_token}"}
+
+    client_id = client.post(
+        "/clients",
+        json={
+            "company_name": "RF13 Client",
+            "contact_person": "Janusz Klient",
+            "contact_email": "janusz@rf13.pl",
+            "status": "ACTIVE",
+        },
+        headers=admin_headers,
+    ).json()["client_id"]
+
+    start_date = date.today().isoformat()
+    deadline = (date.today() + timedelta(days=30)).isoformat()
+    project_id = client.post(
+        "/projects",
+        json={
+            "client_id": client_id,
+            "manager_id": 1,
+            "name": "RF13-15 Project",
+            "complexity_level": "MEDIUM",
+            "estimated_hours": "80.00",
+            "start_date": start_date,
+            "deadline": deadline,
+            "status": "IN_PROGRESS",
+        },
+        headers=admin_headers,
+    ).json()["project_id"]
+
+    assert (
+        client.post(
+            f"/projects/{project_id}/members",
+            json={
+                "employee_id": dev_id,
+                "project_role": "BACKEND_DEV",
+                "allocation_percentage": 50,
+            },
+            headers=admin_headers,
+        ).status_code
+        == 201
+    )
+
+    parent_task_id = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "title": "Main Task",
+            "required_technology_id": tech_id,
+            "start_date": start_date,
+            "deadline": deadline,
+            "estimated_hours": "20.00",
+        },
+        headers=admin_headers,
+    ).json()["task_id"]
+
+    # RF-13: DEV moze utworzyc podzadanie (limit 1 poziomu zagniezdzenia)
+    subtask_res = client.post(
+        f"/tasks/{parent_task_id}/subtasks",
+        json={
+            "title": "Dev Subtask",
+            "start_date": start_date,
+            "deadline": deadline,
+            "estimated_hours": "5.00",
+        },
+        headers=dev_headers,
+    )
+    assert subtask_res.status_code == 201
+    subtask_id = subtask_res.json()["task_id"]
+
+    # 2. poziom zagniezdzenia jest zablokowany (422)
+    assert (
+        client.post(
+            f"/tasks/{subtask_id}/subtasks",
+            json={
+                "title": "Nested Subtask",
+                "start_date": start_date,
+                "deadline": deadline,
+                "estimated_hours": "2.00",
+            },
+            headers=dev_headers,
+        ).status_code
+        == 422
+    )
+
+    # RF-14: filtrowanie puli wolnych zadan po technologii, claim, unclaim
+    available = client.get(
+        f"/me/tasks/available?project_id={project_id}&required_technology_id={tech_id}",
+        headers=dev_headers,
+    )
+    assert available.status_code == 200
+    assert [t["task_id"] for t in available.json()] == [parent_task_id]
+
+    claimed = client.post(f"/me/tasks/{subtask_id}/claim", headers=dev_headers)
+    assert claimed.status_code == 200
+    assert claimed.json()["employee_ids"] == [dev_id]
+
+    unclaimed = client.post(f"/me/tasks/{subtask_id}/unclaim", headers=dev_headers)
+    assert unclaimed.status_code == 200
+    assert unclaimed.json()["employee_ids"] == []
+    assert unclaimed.json()["status"] == "BACKLOG"
+
+    # Ponowne pobranie i przejscie do IN_PROGRESS
+    assert (
+        client.post(f"/me/tasks/{subtask_id}/claim", headers=dev_headers).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/me/tasks/{subtask_id}/status",
+            json={"status": "TODO"},
+            headers=dev_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/me/tasks/{subtask_id}/status",
+            json={"status": "IN_PROGRESS"},
+            headers=dev_headers,
+        ).status_code
+        == 200
+    )
+
+    # RF-15: DEV zglasza wykonanie zadania do akceptacji (IN_PROGRESS -> REVIEW)
+    submitted = client.post(
+        f"/me/tasks/{subtask_id}/submit-review",
+        json={"comment": "Ready for QA check."},
+        headers=dev_headers,
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "REVIEW"
+    assert submitted.json()["review_requested_by_id"] == dev_id
+    assert submitted.json()["review_requested_at"] is not None
+    assert submitted.json()["review_notes"] == "Ready for QA check."
+
+    # DEV NIE moze samodzielnie zatwierdzic zadania jako DONE (403)
+    assert (
+        client.patch(
+            f"/me/tasks/{subtask_id}/status",
+            json={"status": "DONE"},
+            headers=dev_headers,
+        ).status_code
+        == 403
+    )
+
+    # Kierownik / ADMIN odrzuca wykonanie (REVIEW -> IN_PROGRESS)
+    rejected = client.post(
+        f"/tasks/{subtask_id}/review/reject",
+        json={"comment": "Missing edge-case handling."},
+        headers=admin_headers,
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "IN_PROGRESS"
+    assert rejected.json()["reviewed_by_id"] == 1
+    assert rejected.json()["review_notes"] == "Missing edge-case handling."
+
+    # DEV poprawia i ponownie wysyla do akceptacji, ADMIN zatwierdza (REVIEW -> DONE)
+    assert (
+        client.post(
+            f"/me/tasks/{subtask_id}/submit-review",
+            json={"comment": "Fixed edge case."},
+            headers=dev_headers,
+        ).status_code
+        == 200
+    )
+    approved = client.post(
+        f"/tasks/{subtask_id}/review/approve",
+        json={"comment": "Looks good."},
+        headers=admin_headers,
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "DONE"
+    assert approved.json()["reviewed_by_id"] == 1
+    assert approved.json()["reviewed_at"] is not None
+    assert approved.json()["review_notes"] == "Looks good."

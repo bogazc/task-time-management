@@ -10,11 +10,19 @@ from app.models.meetings import MeetingParticipant, ScheduledMeeting
 async def list_scheduled_meetings(
     session: AsyncSession,
     *,
+    starts_at_from: datetime | None,
+    starts_at_before: datetime | None,
     limit: int,
     offset: int,
 ) -> list[ScheduledMeeting]:
+    statement = select(ScheduledMeeting)
+    if starts_at_from is not None:
+        statement = statement.where(ScheduledMeeting.ends_at > starts_at_from)
+    if starts_at_before is not None:
+        statement = statement.where(ScheduledMeeting.starts_at < starts_at_before)
+
     result = await session.scalars(
-        select(ScheduledMeeting)
+        statement
         .order_by(ScheduledMeeting.starts_at, ScheduledMeeting.meeting_id)
         .limit(limit)
         .offset(offset)

@@ -134,15 +134,6 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
-class CurrentEmployeeResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    employee_id: int
-    first_name: str
-    last_name: str
-    system_role: SystemRole
-
-
 TechnologyCategory = Literal[
     "BACKEND",
     "FRONTEND",
@@ -230,6 +221,17 @@ class EmployeeSkillResponse(BaseModel):
     technology: TechnologyResponse
 
 
+class CurrentEmployeeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    employee_id: int
+    first_name: str
+    last_name: str
+    email: EmailStr
+    system_role: SystemRole
+    skills: list[EmployeeSkillResponse] = Field(default_factory=list)
+
+
 class EmployeeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -251,3 +253,5 @@ class EmployeeCompetencySearchResponse(BaseModel):
     last_name: str
     system_role: SystemRole
     skills: list[EmployeeSkillResponse] = Field(default_factory=list)
+    current_allocation_percentage: int = 0
+    available_allocation_percentage: int = 100
