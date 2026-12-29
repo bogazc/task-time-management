@@ -9,7 +9,11 @@ from app.routers.auth import (
     require_admin_or_pm,
     require_admin_pm_or_analyst,
 )
-from app.routers.task_helpers import service_error_to_http, task_response
+from app.routers.task_helpers import (
+    build_task_response,
+    build_task_responses,
+    service_error_to_http,
+)
 from app.schemas.tasks import (
     TaskCreateRequest,
     TaskResponse,
@@ -40,7 +44,7 @@ async def list_my_tasks(
         limit=limit,
         offset=offset,
     )
-    return [task_response(task, employee_ids) for task, employee_ids in tasks]
+    return await build_task_responses(session, tasks)
 
 
 @router.get("/me/tasks/available", response_model=list[TaskResponse])
@@ -70,7 +74,7 @@ async def list_available_tasks(
         limit=limit,
         offset=offset,
     )
-    return [task_response(task, employee_ids) for task, employee_ids in tasks]
+    return await build_task_responses(session, tasks)
 
 
 @router.post(
@@ -90,7 +94,7 @@ async def claim_my_task(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.post(
@@ -110,7 +114,7 @@ async def unclaim_my_task(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.post(
@@ -132,7 +136,7 @@ async def submit_my_task_for_review(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.patch(
@@ -154,7 +158,7 @@ async def update_my_task_status(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.post(
@@ -176,7 +180,7 @@ async def approve_task_review(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.post(
@@ -198,7 +202,7 @@ async def reject_task_review(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.post(
@@ -220,7 +224,7 @@ async def create_task(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.get(
@@ -243,7 +247,7 @@ async def list_project_tasks(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return [task_response(task, employee_ids) for task, employee_ids in tasks]
+    return await build_task_responses(session, tasks)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskResponse)
@@ -256,7 +260,7 @@ async def get_task(
         task, employee_ids = await task_service.get_task(session, task_id)
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskResponse)
@@ -279,7 +283,7 @@ async def update_task(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.delete(

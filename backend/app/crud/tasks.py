@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.employees import Employee, Technology
-from app.models.projects import ProjectMember
+from app.models.projects import ProjectMember, ProjectTechRecommendation
 from app.models.tasks import Task, TaskAssignment, TimeLog
 
 
@@ -206,6 +206,38 @@ async def remove_task_employee_assignments(
 def update_task(task: Task, changes: dict[str, object]) -> None:
     for field, value in changes.items():
         setattr(task, field, value)
+
+
+async def list_project_tech_notes_for_tasks(
+    session: AsyncSession,
+    tasks: list[Task],
+) -> dict[tuple[int, int], tuple[str | None, str | None]]:
+    pairs = {
+        (task.project_id, task.required_technology_id)
+        for task in tasks
+        if task.required_technology_id is not None
+    }
+    if not pairs:
+        return {}
+
+    project_ids = {project_id for project_id, _ in pairs}
+    technology_ids = {technology_id for _, technology_id in pairs}
+    result = await session.execute(
+        select(
+            ProjectTechRecommendation.project_id,
+            ProjectTechRecommendation.technology_id,
+            ProjectTechRecommendation.architect_notes,
+            ProjectTechRecommendation.reference_url,
+        ).where(
+            ProjectTechRecommendation.project_id.in_(project_ids),
+            ProjectTechRecommendation.technology_id.in_(technology_ids),
+        )
+    )
+    return {
+        (project_id, technology_id): (architect_notes, reference_url)
+        for project_id, technology_id, architect_notes, reference_url in result
+        if (project_id, technology_id) in pairs
+    }
 
 
 async def task_has_time_logs(

@@ -11,12 +11,23 @@ async def list_employee_time_logs(
     session: AsyncSession,
     employee_id: int,
     *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    task_id: int | None = None,
     limit: int,
     offset: int,
 ) -> list[TimeLog]:
+    conditions = [TimeLog.employee_id == employee_id]
+    if date_from is not None:
+        conditions.append(TimeLog.work_date >= date_from)
+    if date_to is not None:
+        conditions.append(TimeLog.work_date <= date_to)
+    if task_id is not None:
+        conditions.append(TimeLog.task_id == task_id)
+
     result = await session.scalars(
         select(TimeLog)
-        .where(TimeLog.employee_id == employee_id)
+        .where(*conditions)
         .order_by(TimeLog.work_date.desc(), TimeLog.time_log_id.desc())
         .limit(limit)
         .offset(offset)
@@ -28,12 +39,23 @@ async def list_task_time_logs(
     session: AsyncSession,
     task_id: int,
     *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    employee_id: int | None = None,
     limit: int,
     offset: int,
 ) -> list[TimeLog]:
+    conditions = [TimeLog.task_id == task_id]
+    if date_from is not None:
+        conditions.append(TimeLog.work_date >= date_from)
+    if date_to is not None:
+        conditions.append(TimeLog.work_date <= date_to)
+    if employee_id is not None:
+        conditions.append(TimeLog.employee_id == employee_id)
+
     result = await session.scalars(
         select(TimeLog)
-        .where(TimeLog.task_id == task_id)
+        .where(*conditions)
         .order_by(TimeLog.work_date.desc(), TimeLog.time_log_id.desc())
         .limit(limit)
         .offset(offset)

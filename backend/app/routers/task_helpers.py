@@ -1,5 +1,7 @@
 from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud import tasks as task_crud
 from app.models.tasks import Task
 from app.schemas.tasks import TaskResponse
 from app.services.tasks import (
@@ -12,7 +14,13 @@ from app.services.tasks import (
 )
 
 
-def task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
+def task_response(
+    task: Task,
+    employee_ids: list[int],
+    *,
+    project_technology_architect_notes: str | None = None,
+    project_technology_reference_url: str | None = None,
+) -> TaskResponse:
     return TaskResponse(
         task_id=task.task_id,
         project_id=task.project_id,
@@ -27,6 +35,8 @@ def task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
             if task.required_technology is not None
             else None
         ),
+        project_technology_architect_notes=project_technology_architect_notes,
+        project_technology_reference_url=project_technology_reference_url,
         status=task.status,
         start_date=task.start_date,
         deadline=task.deadline,
@@ -37,6 +47,54 @@ def task_response(task: Task, employee_ids: list[int]) -> TaskResponse:
         reviewed_by_id=task.reviewed_by_id,
         review_notes=task.review_notes,
     )
+
+
+async def build_task_response(
+    session: AsyncSession,
+    task: Task,
+    employee_ids: list[int],
+) -> TaskResponse:
+    notes_map = await task_crud.list_project_tech_notes_for_tasks(session, [task])
+    architect_notes, reference_url = (
+        notes_map.get((task.project_id, task.required_technology_id), (None, None))
+        if task.required_technology_id is not None
+        else (None, None)
+    )
+    return task_response(
+        task,
+        employee_ids,
+        project_technology_architect_notes=architect_notes,
+        project_technology_reference_url=reference_url,
+    )
+
+
+async def build_task_responses(
+    session: AsyncSession,
+    task_pairs: list[tuple[Task, list[int]]],
+) -> list[TaskResponse]:
+    notes_map = await task_crud.list_project_tech_notes_for_tasks(
+        session,
+        [task for task, _ in task_pairs],
+    )
+    responses: list[TaskResponse] = []
+    for task, employee_ids in task_pairs:
+        architect_notes, reference_url = (
+            notes_map.get(
+                (task.project_id, task.required_technology_id),
+                (None, None),
+            )
+            if task.required_technology_id is not None
+            else (None, None)
+        )
+        responses.append(
+            task_response(
+                task,
+                employee_ids,
+                project_technology_architect_notes=architect_notes,
+                project_technology_reference_url=reference_url,
+            )
+        )
+    return responses
 
 
 def service_error_to_http(error: TaskServiceError) -> HTTPException:

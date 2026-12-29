@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +11,6 @@ from app.routers.auth import (
     WORKER_ROLES,
     get_current_employee,
     require_admin_or_pm,
-    require_worker,
 )
 from app.schemas.time_logs import (
     TimeLogCreateRequest,
@@ -23,6 +24,7 @@ from app.services.time_logs import (
     TimeLogPermissionError,
     TimeLogServiceError,
     TimeLogTaskNotFoundError,
+    TimeLogValidationError,
 )
 
 router = APIRouter(tags=["time-logs"])
@@ -32,6 +34,11 @@ def _to_http_error(error: TimeLogServiceError) -> HTTPException:
     if isinstance(error, (TimeLogNotFoundError, TimeLogTaskNotFoundError)):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        )
+    if isinstance(error, TimeLogValidationError):
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(error),
         )
     if isinstance(error, TimeLogPermissionError):
@@ -53,17 +60,26 @@ def _response(time_log: TimeLog) -> TimeLogResponse:
 
 @router.get("/me/time-logs", response_model=list[TimeLogResponse])
 async def list_my_time_logs(
-    employee: Employee = Depends(require_worker),
+    employee: Employee = Depends(get_current_employee),
     session: AsyncSession = Depends(get_db),
+    date_from: date | None = Query(default=None, alias="from"),
+    date_to: date | None = Query(default=None, alias="to"),
+    task_id: int | None = Query(default=None, ge=1, le=MAX_POSTGRES_INTEGER),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[TimeLogResponse]:
-    logs = await time_log_service.list_employee_time_logs(
-        session,
-        employee.employee_id,
-        limit=limit,
-        offset=offset,
-    )
+    try:
+        logs = await time_log_service.list_employee_time_logs(
+            session,
+            employee.employee_id,
+            date_from=date_from,
+            date_to=date_to,
+            task_id=task_id,
+            limit=limit,
+            offset=offset,
+        )
+    except TimeLogServiceError as error:
+        raise _to_http_error(error) from error
     return [_response(time_log) for time_log in logs]
 
 
@@ -74,7 +90,7 @@ async def list_my_time_logs(
 )
 async def create_my_time_log(
     payload: TimeLogCreateRequest,
-    employee: Employee = Depends(require_worker),
+    employee: Employee = Depends(get_current_employee),
     session: AsyncSession = Depends(get_db),
 ) -> TimeLogResponse:
     try:
@@ -96,6 +112,9 @@ async def list_task_time_logs(
     task_id: int = Path(ge=1, le=MAX_POSTGRES_INTEGER),
     _: Employee = Depends(require_admin_or_pm),
     session: AsyncSession = Depends(get_db),
+    date_from: date | None = Query(default=None, alias="from"),
+    date_to: date | None = Query(default=None, alias="to"),
+    employee_id: int | None = Query(default=None, ge=1, le=MAX_POSTGRES_INTEGER),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[TimeLogResponse]:
@@ -103,6 +122,9 @@ async def list_task_time_logs(
         logs = await time_log_service.list_task_time_logs(
             session,
             task_id,
+            date_from=date_from,
+            date_to=date_to,
+            employee_id=employee_id,
             limit=limit,
             offset=offset,
         )

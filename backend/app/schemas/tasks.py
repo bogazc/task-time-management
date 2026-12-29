@@ -188,6 +188,8 @@ class TaskResponse(BaseModel):
     description: str | None
     acceptance_criteria: str | None
     required_technology_guidelines: str | None
+    project_technology_architect_notes: str | None = None
+    project_technology_reference_url: str | None = None
     status: TaskStatus
     start_date: date
     deadline: date

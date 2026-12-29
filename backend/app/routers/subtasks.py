@@ -6,7 +6,11 @@ from app.crud import tasks as task_crud
 from app.db.database import get_db
 from app.models.employees import Employee
 from app.routers.auth import require_admin_pm_analyst_or_developer
-from app.routers.task_helpers import service_error_to_http, task_response
+from app.routers.task_helpers import (
+    build_task_response,
+    build_task_responses,
+    service_error_to_http,
+)
 from app.schemas.tasks import TaskCreateRequest, TaskResponse
 from app.services import subtasks as subtask_service
 from app.services.tasks import TaskServiceError
@@ -59,7 +63,7 @@ async def create_subtask(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return task_response(task, employee_ids)
+    return await build_task_response(session, task, employee_ids)
 
 
 @router.get(
@@ -83,7 +87,4 @@ async def list_subtasks(
         )
     except TaskServiceError as error:
         raise service_error_to_http(error) from error
-    return [
-        task_response(task, employee_ids)
-        for task, employee_ids in subtasks
-    ]
+    return await build_task_responses(session, subtasks)

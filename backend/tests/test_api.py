@@ -1386,3 +1386,209 @@ def test_rf13_rf14_rf15_subtasks_pool_and_review_workflow(
     assert approved.json()["reviewed_by_id"] == 1
     assert approved.json()["reviewed_at"] is not None
     assert approved.json()["review_notes"] == "Looks good."
+
+
+def test_rf16_rf17_rf18_architect_notes_pm_timelogs_and_filters(
+    client: TestClient, admin_headers: dict[str, str]
+):
+    tech_id = client.get("/technologies", headers=admin_headers).json()[0][
+        "technology_id"
+    ]
+
+    pm_res = client.post(
+        "/auth/register",
+        json={
+            "email": "pm-rf16-18@tasktime.com",
+            "password": "PmPassword1234!",
+            "first_name": "Marek",
+            "last_name": "Manager",
+            "system_role": "PM",
+            "hourly_rate": "170.00",
+            "skills": [],
+        },
+        headers=admin_headers,
+    )
+    assert pm_res.status_code == 201
+    pm_id = pm_res.json()["employee_id"]
+    pm_token = client.post(
+        "/auth/login",
+        json={"email": "pm-rf16-18@tasktime.com", "password": "PmPassword1234!"},
+    ).json()["access_token"]
+    pm_headers = {"Authorization": f"Bearer {pm_token}"}
+
+    client_id = client.post(
+        "/clients",
+        json={
+            "company_name": "RF16 Client",
+            "contact_person": "Anna Klient",
+            "contact_email": "anna@rf16.pl",
+            "status": "ACTIVE",
+        },
+        headers=admin_headers,
+    ).json()["client_id"]
+
+    start_date = date.today().isoformat()
+    deadline = (date.today() + timedelta(days=30)).isoformat()
+    project_id = client.post(
+        "/projects",
+        json={
+            "client_id": client_id,
+            "manager_id": pm_id,
+            "name": "RF16-18 Project",
+            "complexity_level": "MEDIUM",
+            "estimated_hours": "60.00",
+            "start_date": start_date,
+            "deadline": deadline,
+            "status": "IN_PROGRESS",
+        },
+        headers=admin_headers,
+    ).json()["project_id"]
+
+    assert (
+        client.post(
+            f"/projects/{project_id}/members",
+            json={
+                "employee_id": pm_id,
+                "project_role": "TECH_LEAD",
+                "allocation_percentage": 40,
+            },
+            headers=admin_headers,
+        ).status_code
+        == 201
+    )
+
+    assert (
+        client.post(
+            f"/projects/{project_id}/technologies",
+            json={
+                "technology_id": tech_id,
+                "architect_notes": "Follow clean architecture guidelines.",
+                "reference_url": "https://docs.example.com/arch",
+            },
+            headers=admin_headers,
+        ).status_code
+        == 201
+    )
+
+    # RF-16: zadanie zawiera project_technology_architect_notes i reference_url
+    task_res = client.post(
+        f"/projects/{project_id}/tasks",
+        json={
+            "title": "PM Task",
+            "employee_ids": [pm_id],
+            "required_technology_id": tech_id,
+            "status": "BACKLOG",
+            "start_date": start_date,
+            "deadline": deadline,
+            "estimated_hours": "10.00",
+        },
+        headers=pm_headers,
+    )
+    assert task_res.status_code == 201
+    task_data = task_res.json()
+    task_id = task_data["task_id"]
+    assert (
+        task_data["project_technology_architect_notes"]
+        == "Follow clean architecture guidelines."
+    )
+    assert (
+        task_data["project_technology_reference_url"]
+        == "https://docs.example.com/arch"
+    )
+
+    # RF-17: blokada logowania w BACKLOG (409) oraz w przyszlosci (422)
+    assert (
+        client.post(
+            "/me/time-logs",
+            json={
+                "task_id": task_id,
+                "work_date": start_date,
+                "hours_spent": "2.00",
+                "work_description": "Should fail in backlog",
+            },
+            headers=pm_headers,
+        ).status_code
+        == 409
+    )
+
+    assert (
+        client.patch(
+            f"/me/tasks/{task_id}/status",
+            json={"status": "TODO"},
+            headers=pm_headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/me/tasks/{task_id}/status",
+            json={"status": "IN_PROGRESS"},
+            headers=pm_headers,
+        ).status_code
+        == 200
+    )
+
+    future_date = (date.today() + timedelta(days=5)).isoformat()
+    assert (
+        client.post(
+            "/me/time-logs",
+            json={
+                "task_id": task_id,
+                "work_date": future_date,
+                "hours_spent": "1.00",
+                "work_description": "Future work",
+            },
+            headers=pm_headers,
+        ).status_code
+        == 422
+    )
+
+    # PM moze zalogowac swoj czas
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    log_today = client.post(
+        "/me/time-logs",
+        json={
+            "task_id": task_id,
+            "work_date": start_date,
+            "hours_spent": "3.50",
+            "work_description": "Architecture review",
+        },
+        headers=pm_headers,
+    )
+    assert log_today.status_code == 201
+    log_yesterday = client.post(
+        "/me/time-logs",
+        json={
+            "task_id": task_id,
+            "work_date": yesterday,
+            "hours_spent": "1.50",
+            "work_description": "Kickoff planning",
+        },
+        headers=pm_headers,
+    )
+    assert log_yesterday.status_code == 201
+
+    # RF-18: filtrowanie /me/time-logs i /tasks/{id}/time-logs
+    filtered_me = client.get(
+        f"/me/time-logs?from={start_date}&to={start_date}&task_id={task_id}",
+        headers=pm_headers,
+    )
+    assert filtered_me.status_code == 200
+    assert len(filtered_me.json()) == 1
+    assert filtered_me.json()[0]["time_log_id"] == log_today.json()["time_log_id"]
+
+    assert (
+        client.get(
+            f"/me/time-logs?from={start_date}&to={yesterday}",
+            headers=pm_headers,
+        ).status_code
+        == 422
+    )
+
+    filtered_task = client.get(
+        f"/tasks/{task_id}/time-logs?from={yesterday}&to={yesterday}&employee_id={pm_id}",
+        headers=pm_headers,
+    )
+    assert filtered_task.status_code == 200
+    assert len(filtered_task.json()) == 1
+    assert filtered_task.json()[0]["time_log_id"] == log_yesterday.json()["time_log_id"]
