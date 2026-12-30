@@ -123,7 +123,12 @@ DETAIL_TRANSLATIONS = {
         "Zakończone zadanie nie może mieć niezakończonych podzadań."
     ),
     "Required technology does not exist": "Wybrana technologia nie istnieje.",
-    "Completed tasks cannot be claimed": "Nie można pobrać zakończonego zadania.",
+    "Tasks in review or completed cannot be claimed": (
+        "Nie można pobrać zadania, które jest sprawdzane albo zakończone."
+    ),
+    "Only tasks in review can be approved": "To zadanie nie czeka już na sprawdzenie.",
+    "Only tasks in review can be rejected": "To zadanie nie czeka już na sprawdzenie.",
+    "Work date cannot be in the future": "Data pracy nie może być w przyszłości.",
     "Task has already been assigned": "Ktoś już pobrał to zadanie.",
     "You must be an active member of the task's project to claim it": (
         "Zadanie może pobrać tylko członek zespołu projektu."
@@ -176,6 +181,7 @@ FIELD_LABELS = {
     "category": "Kategoria",
     "recommendation_guidelines": "Wytyczne",
     "title": "Tytuł",
+    "comment": "Komentarz",
     "employee_ids": "Wykonawcy",
     "required_technology_id": "Wymagana technologia",
     "task_id": "Zadanie",
@@ -200,6 +206,8 @@ def translate(message):
         return DETAIL_TRANSLATIONS[message]
     if message.startswith("Task status cannot transition"):
         return "Status zadania można zmienić tylko o jeden krok do przodu."
+    if message.startswith("Time cannot be logged for tasks in"):
+        return "Do zadania z backlogu albo zakończonego nie można wpisać godzin."
     if message.startswith("Activating this project would exceed"):
         return "Nie można wznowić projektu: ktoś z zespołu miałby ponad 100% alokacji."
     return message

@@ -174,6 +174,41 @@ def save(method, path, data, message):
     flash_success(message)
     st.rerun()
 
+def needs_fix(task):
+    """True, gdy zadanie zostało odrzucone i wróciło do wykonawcy."""
+    return task["status"] == "IN_PROGRESS" and task["reviewed_at"] is not None
+
+def task_status_text(task):
+    if needs_fix(task):
+        return "W toku (do poprawy)"
+    return label(TASK_STATUS_LABELS, task["status"])
+
+def show_review_comment(task):
+    if task["review_notes"] is None:
+        return
+    if needs_fix(task):
+        st.warning(f"Do poprawy: {task['review_notes']}")
+    else:
+        st.write(f"Ostatni komentarz: {task['review_notes']}")
+
+def review_form(task):
+    """Sprawdzenie zadania przez ADMIN lub PM: zatwierdzenie albo odrzucenie."""
+    path = f"/tasks/{task['task_id']}/review"
+    with st.form(f"review_{task['task_id']}"):
+        comment = st.text_area("Komentarz (przy odrzuceniu wymagany)")
+        with st.container(horizontal=True):
+            approved = st.form_submit_button("Zatwierdź", type="primary")
+            rejected = st.form_submit_button("Odrzuć")
+    if approved:
+        message = f"Zatwierdzono zadanie {task['title']}."
+        save("POST", path + "/approve", {"comment": comment}, message)
+    if rejected:
+        if comment.strip() == "":
+            st.error("Wpisz w komentarzu, co trzeba poprawić.")
+        else:
+            message = f"Odrzucono zadanie {task['title']}. Wróciło do wykonawcy."
+            save("POST", path + "/reject", {"comment": comment}, message)
+
 @st.dialog("Usuwanie")
 def confirm_delete(question, path, message):
     """Okno z pytaniem. Usuwa (DELETE) dopiero po kliknięciu „Tak, usuń”."""

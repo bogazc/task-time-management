@@ -16,11 +16,21 @@ from services import api_client, reference
 from services.api_client import ApiError
 from services.session import ROLE_ADMIN, ROLE_PM
 
+# Statusy zadań, do których backend pozwala wpisać godziny
+LOG_STATUSES = ["TODO", "IN_PROGRESS", "REVIEW"]
+MY_LOGS = "Moje wpisy"
+TEAM_LOGS = "Wpisy zespołu"
+
 user = require_login()
 is_manager = user.role == ROLE_ADMIN or user.role == ROLE_PM
 today = date.today()
 page_header("Ewidencja czasu", "Godziny przepracowane nad zadaniami")
 show_flash()
+
+show_team = False
+if is_manager:
+    view = st.radio("Widok", [TEAM_LOGS, MY_LOGS], horizontal=True, key="logs_view")
+    show_team = view == TEAM_LOGS
 
 def titles_with_id(tasks):
     titles = {}
@@ -47,9 +57,9 @@ def log_fields(log):
         "work_description": description,
     }
 
-# Pobranie zadań i wpisów: kierownik wybiera zadanie, wykonawca widzi swoje wpisy
+# Pobranie zadań i wpisów: wpisy zespołu do wybranego zadania albo własne
 try:
-    if is_manager:
+    if show_team:
         projects = reference.projects()
         if len(projects) == 0:
             st.caption("Brak projektów.")
@@ -68,21 +78,28 @@ try:
         logs = api_client.get_all(f"/tasks/{task_id}/time-logs")
         employee_names = reference.employee_names(reference.active_employees())
     else:
-        task_titles = titles_with_id(api_client.get_all("/me/tasks"))
+        my_tasks = api_client.get_all("/me/tasks")
+        task_titles = titles_with_id(my_tasks)
         logs = api_client.get_all("/me/time-logs")
         employee_names = {user.employee_id: user.display_name}
 except ApiError as error:
     stop_on_api_error(error)
 
-# Dodawanie wpisu (tylko wykonawca)
-if not is_manager:
+# Dodawanie własnego wpisu
+if not show_team:
+    open_tasks = []
+    for task in my_tasks:
+        if task["status"] in LOG_STATUSES:
+            open_tasks.append(task)
+    open_titles = titles_with_id(open_tasks)
+
     with st.expander("Dodaj wpis"):
-        if len(task_titles) == 0:
-            st.caption("Nie masz przypisanych zadań.")
+        if len(open_titles) == 0:
+            st.caption("Nie masz zadań, do których można wpisać godziny.")
         else:
             empty_log = {"work_date": today.isoformat(), "hours_spent": 1.0, "work_description": ""}
             with st.form("add_log", clear_on_submit=True):
-                task_id = st.selectbox("Zadanie", list(task_titles), format_func=task_titles.get)
+                task_id = st.selectbox("Zadanie", list(open_titles), format_func=open_titles.get)
                 new_log = log_fields(empty_log)
                 new_log["task_id"] = task_id
                 if st.form_submit_button("Dodaj", type="primary"):
