@@ -11,10 +11,13 @@ from components.ui import (
     label,
     number_or_zero,
     page_header,
+    review_form,
     save,
     save_changes,
     show_flash,
+    show_review_comment,
     stop_on_api_error,
+    task_status_text,
     text_or_empty,
 )
 from services import api_client, reference
@@ -78,7 +81,7 @@ def task_row(task):
         "ID": task["task_id"],
         "Zadanie": task["title"],
         "Zadanie główne": task_titles.get(task["parent_task_id"], "–"),
-        "Status": label(TASK_STATUS_LABELS, task["status"]),
+        "Status": task_status_text(task),
         "Technologia": label(technology_names, task["required_technology_id"]),
         "Wykonawcy": employees_text(task["employee_ids"]),
         "Start": date.fromisoformat(task["start_date"]),
@@ -212,10 +215,9 @@ if task is None:
 st.subheader(f"#{task_id} {task['title']}")
 status_name = TASK_STATUS_LABELS[task["status"]]
 st.write(f"Status: **{status_name}**. {STATUS_HINTS[task['status']]}")
-approve_key = f"approve_{task_id}"
-if task["status"] == "REVIEW" and st.button("Zatwierdź", type="primary", key=approve_key):
-    message = f"Zatwierdzono zadanie {task['title']}."
-    save("PATCH", f"/tasks/{task_id}", {"status": "DONE"}, message)
+show_review_comment(task)
+if task["status"] == "REVIEW":
+    review_form(task)
 
 # key i on_change: po zapisie zostaje otwarta ta sama zakładka
 tab_data, tab_subtasks = st.tabs(

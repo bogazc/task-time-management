@@ -6,14 +6,15 @@ from components.ui import (
     clickable_table,
     filter_selectbox,
     flash_success,
-    label,
     number_or_zero,
     page_header,
+    review_form,
     save,
     show_api_error,
     show_flash,
+    show_review_comment,
     stop_on_api_error,
-    todo_backend,
+    task_status_text,
 )
 from services import api_client, reference
 from services.api_client import ApiError
@@ -24,7 +25,6 @@ NEXT_STEPS = {
     "BACKLOG": {"button": "Przyjmij", "status": "TODO"},
     "TODO": {"button": "Rozpocznij", "status": "IN_PROGRESS"},
     "IN_PROGRESS": {"button": "Oddaj do sprawdzenia", "status": "REVIEW"},
-    "REVIEW": {"button": "Zatwierdź", "status": "DONE"},
 }
 
 user = require_login()
@@ -32,21 +32,15 @@ is_manager = user.role == ROLE_ADMIN or user.role == ROLE_PM
 page_header("Moje zadania", "Zadania przypisane do mnie")
 show_flash()
 
-my_tasks = []
 free_tasks = []
-my_logs = []
 project_names = {}
 try:
     if is_manager:
         project_names = reference.names_by_id(reference.projects(), "project_id", "name")
-        for project_id in project_names:
-            for task in api_client.get_all(f"/projects/{project_id}/tasks"):
-                if user.employee_id in task["employee_ids"]:
-                    my_tasks.append(task)
     else:
-        my_tasks = api_client.get_all("/me/tasks")
         free_tasks = api_client.get_all("/me/tasks/available")
-        my_logs = api_client.get_all("/me/time-logs")
+    my_tasks = api_client.get_all("/me/tasks")
+    my_logs = api_client.get_all("/me/time-logs")
 except ApiError as error:
     stop_on_api_error(error)
 
@@ -60,7 +54,7 @@ def task_row(task):
         "Zadanie": task["title"],
         "Zadanie główne": parent,
         "Projekt": project_names.get(task["project_id"], f"Projekt #{task['project_id']}"),
-        "Status": label(TASK_STATUS_LABELS, task["status"]),
+        "Status": task_status_text(task),
         "Start": date.fromisoformat(task["start_date"]),
         "Termin": date.fromisoformat(task["deadline"]),
         "Estymacja (h)": number_or_zero(task["estimated_hours"]),
@@ -74,18 +68,10 @@ def show_description(task):
 
 def change_status(task, message):
     new_status = NEXT_STEPS[task["status"]]["status"]
-    if is_manager:
-        path = f"/tasks/{task['task_id']}"
-    else:
-        path = f"/me/tasks/{task['task_id']}/status"
-    save("PATCH", path, {"status": new_status}, message)
+    save("PATCH", f"/me/tasks/{task['task_id']}/status", {"status": new_status}, message)
 
 def show_hours(task):
     estimated = number_or_zero(task["estimated_hours"])
-    if is_manager:
-        st.write(f"Estymacja: **{estimated:g} h**")
-        todo_backend("Moje godziny")
-        return
     my_hours = 0.0
     for log in my_logs:
         if log["task_id"] == task["task_id"]:
@@ -139,12 +125,15 @@ with tab_my:
         show_description(task)
         status_name = TASK_STATUS_LABELS[task["status"]]
         st.write(f"Obecny status: **{status_name}**")
+        show_review_comment(task)
         show_hours(task)
         # ID i status w kluczu: kliknięcie nie trafi w inne zadanie po odświeżeniu listy.
         step_key = f"step_{task_id}_{task['status']}"
         if task["status"] == "DONE":
             st.caption("Zadanie jest zakończone.")
-        elif task["status"] == "REVIEW" and not is_manager:
+        elif task["status"] == "REVIEW" and is_manager:
+            review_form(task)
+        elif task["status"] == "REVIEW":
             st.caption("Zadanie czeka na zatwierdzenie przez kierownika projektu.")
         else:
             step = NEXT_STEPS[task["status"]]
